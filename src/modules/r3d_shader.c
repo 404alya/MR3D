@@ -839,10 +839,12 @@ bool r3d_shader_load_prepare_cubemap_custom_sky(r3d_shader_custom_t* custom)
     return true;
 }
 
-bool r3d_shader_load_scene_geometry(r3d_shader_custom_t* custom)
+// Monolith patch: `prepass` builds the depth pre-pass variant (see geometry.frag).
+// Its vertex shader is the same source with the same defines as the base variant.
+static bool load_scene_geometry(r3d_shader_custom_t* custom, bool prepass)
 {
     const char* VS_DEFINES[] = {"STAGE_VERT", "GEOMETRY"};
-    const char* FS_DEFINES[] = {"STAGE_FRAG", "GEOMETRY"};
+    const char* FS_DEFINES[] = {"STAGE_FRAG", "GEOMETRY", "GEOMETRY_PREPASS", "R3D_NO_ALPHA_TEST"};
 
     const char* userCode = custom ? custom->program->userCode : NULL;
 
@@ -852,11 +854,13 @@ bool r3d_shader_load_scene_geometry(r3d_shader_custom_t* custom)
         .vsDefineCount = R3D_ARRAY_SIZE(VS_DEFINES),
         .fsTemplate    = GEOMETRY_FRAG,
         .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .fsDefineCount = prepass ? R3D_ARRAY_SIZE(FS_DEFINES) : 2,
         .userCode      = userCode,
     };
 
-    DECL_SHADER_SELECT(r3d_shader_scene_geometry_t, scene, geometry, custom);
+    r3d_shader_scene_geometry_t* geometry = (custom == NULL)
+        ? (prepass ? &R3D_MOD_SHADER.scene.geometryPrepass : &R3D_MOD_SHADER.scene.geometry)
+        : (prepass ? &custom->program->scene.geometryPrepass : &custom->program->scene.geometry);
     LOAD_SHADER_EX(geometry, desc);
 
     SET_UNIFORM_BUFFER(geometry, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
@@ -883,6 +887,7 @@ bool r3d_shader_load_scene_geometry(r3d_shader_custom_t* custom)
     GET_LOCATION(geometry, uRoughness);
     GET_LOCATION(geometry, uMetalness);
     GET_LOCATION(geometry, uSpecular);
+    GET_LOCATION(geometry, uDepthOnly);
 
     USE_SHADER(geometry);
 
@@ -898,6 +903,16 @@ bool r3d_shader_load_scene_geometry(r3d_shader_custom_t* custom)
     }
 
     return true;
+}
+
+bool r3d_shader_load_scene_geometry(r3d_shader_custom_t* custom)
+{
+    return load_scene_geometry(custom, false);
+}
+
+bool r3d_shader_load_scene_geometry_prepass(r3d_shader_custom_t* custom)
+{
+    return load_scene_geometry(custom, true);
 }
 
 bool r3d_shader_load_scene_forward(r3d_shader_custom_t* custom)
@@ -1890,6 +1905,7 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(prepare.cubemapProceduralSky);
 
     UNLOAD_SHADER(scene.geometry);
+    UNLOAD_SHADER(scene.geometryPrepass);
     UNLOAD_SHADER(scene.forward);
     UNLOAD_SHADER(scene.unlit);
     UNLOAD_SHADER(scene.background);
@@ -2028,6 +2044,7 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
     {
         DELETE_PROGRAM(custom->program->prepare.cubemapCustomSky.id);
         DELETE_PROGRAM(custom->program->scene.geometry.id);
+        DELETE_PROGRAM(custom->program->scene.geometryPrepass.id);
         DELETE_PROGRAM(custom->program->scene.forward.id);
         DELETE_PROGRAM(custom->program->scene.unlit.id);
         DELETE_PROGRAM(custom->program->scene.depth.id);

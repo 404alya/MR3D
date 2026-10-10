@@ -218,7 +218,15 @@ static void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, 
 static void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
 static void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
 static void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
-static void raster_geometry(const r3d_render_call_t* call);
+// How a geometry-pass draw is rasterized (monolith patch: depth pre-pass)
+typedef enum {
+    GEOMETRY_RASTER_FULL,       //< Material depth state, full shading (upstream behaviour)
+    GEOMETRY_RASTER_DEPTH_ONLY, //< Pre-pass: depth only, the fragment shader returns at once
+    GEOMETRY_RASTER_EQUAL,      //< After the pre-pass: shade only the fragment that won the depth test
+} geometry_raster_mode_t;
+
+static bool geometry_call_prepassable(const r3d_render_call_t* call);
+static void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode);
 static void raster_decal(const r3d_render_call_t* call);
 static void raster_forward(const r3d_render_call_t* call);
 static void raster_unlit(const r3d_render_call_t* call, bool opaque);
@@ -1452,7 +1460,27 @@ void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t
     }
 }
 
-void raster_geometry(const r3d_render_call_t* call)
+// Stencil bit that marks "this pixel has been shaded" in the GL_EQUAL pass, cleared after it
+#define GEOMETRY_PREPASS_STENCIL_BIT 0x80
+
+bool geometry_call_prepassable(const r3d_render_call_t* call)
+{
+    // A pre-passed draw must produce exactly the depth the shading pass will produce:
+    // no discard (alpha test off) and an ordinary "nearest wins" depth test. The stencil
+    // state must leave the top bit free for the tie-break (see raster_geometry()) and
+    // must not depend on depth-failing fragments, which the EQUAL pass doesn't replay.
+    const R3D_Material* material = &call->mesh.material;
+    R3D_CompareMode depthMode = material->depth.mode;
+    R3D_StencilState stencil = material->stencil;
+    return material->alphaCutoff <= 0.0f
+        && (depthMode == R3D_COMPARE_LESS || depthMode == R3D_COMPARE_LEQUAL)
+        && stencil.mode == R3D_COMPARE_ALWAYS
+        && stencil.opZFail == R3D_STENCIL_KEEP
+        && (stencil.opPass == R3D_STENCIL_KEEP || stencil.opPass == R3D_STENCIL_REPLACE)
+        && (stencil.ref & GEOMETRY_PREPASS_STENCIL_BIT) == 0;
+}
+
+void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
 {
     R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
 
@@ -1461,58 +1489,70 @@ void raster_geometry(const r3d_render_call_t* call)
 
     /* --- Use shader --- */
 
+    // Pre-passed draws use the pre-pass variant in both passes (same vertex transform,
+    // no alpha test); everything else uses the regular geometry program.
     R3D_SurfaceShader* shader = call->mesh.material.shader;
-    R3D_SHADER_USE_SELECT(scene.geometry, shader);
+    r3d_shader_scene_geometry_t* program = NULL;
+    if (mode == GEOMETRY_RASTER_FULL)
+    {
+        R3D_SHADER_USE_SELECT(scene.geometry, shader);
+        program = R3D_SHADER_SELECT(scene.geometry, shader);
+    }
+    else
+    {
+        R3D_SHADER_USE_SELECT(scene.geometryPrepass, shader);
+        program = R3D_SHADER_SELECT(scene.geometryPrepass, shader);
+    }
 
     /* --- Send matrices --- */
 
     Matrix matNormal = r3d_matrix_normal(&group->transform);
 
-    R3D_SHADER_SET_MAT4_SELECT(scene.geometry, shader, uMatModel, group->transform);
-    R3D_SHADER_SET_MAT4_SELECT(scene.geometry, shader, uMatNormal, matNormal);
+    R3D_SHADER__SET_MAT4_IMPL(program, uMatModel, group->transform);
+    R3D_SHADER__SET_MAT4_IMPL(program, uMatNormal, matNormal);
 
     /* --- Send skinning related data --- */
 
     if (group->skinTexture > 0)
     {
-        R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uBoneMatricesTex, group->skinTexture);
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uSkinning, true);
+        R3D_SHADER__BIND_SAMPLER_IMPL(program, uBoneMatricesTex, group->skinTexture);
+        R3D_SHADER__SET_INT_IMPL(program, uSkinning, true);
     }
     else
     {
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uSkinning, false);
+        R3D_SHADER__SET_INT_IMPL(program, uSkinning, false);
     }
 
     /* --- Send billboard related data --- */
 
-    R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uBillboard, material->billboardMode);
+    R3D_SHADER__SET_INT_IMPL(program, uBillboard, material->billboardMode);
 
     /* --- Set factor material maps --- */
 
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uEmissionEnergy, material->emission.energy);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uAlphaCutoff, material->alphaCutoff);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uNormalScale, material->normal.scale);
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uOcclusion, Clamp(material->orm.occlusion, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uRoughness, Clamp(material->orm.roughness, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uMetalness, Clamp(material->orm.metalness, 0.0f, 1.0f));
-    R3D_SHADER_SET_FLOAT_SELECT(scene.geometry, shader, uSpecular, Clamp(material->orm.specular, 0.0f, 1.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uEmissionEnergy, material->emission.energy);
+    R3D_SHADER__SET_FLOAT_IMPL(program, uAlphaCutoff, material->alphaCutoff);
+    R3D_SHADER__SET_FLOAT_IMPL(program, uNormalScale, material->normal.scale);
+    R3D_SHADER__SET_FLOAT_IMPL(program, uOcclusion, Clamp(material->orm.occlusion, 0.0f, 1.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uRoughness, Clamp(material->orm.roughness, 0.0f, 1.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uMetalness, Clamp(material->orm.metalness, 0.0f, 1.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uSpecular, Clamp(material->orm.specular, 0.0f, 1.0f));
 
     /* --- Set texcoord offset/scale --- */
 
-    R3D_SHADER_SET_VEC2_SELECT(scene.geometry, shader, uTexCoordOffset, material->uvOffset);
-    R3D_SHADER_SET_VEC2_SELECT(scene.geometry, shader, uTexCoordScale, material->uvScale);
+    R3D_SHADER__SET_VEC2_IMPL(program, uTexCoordOffset, material->uvOffset);
+    R3D_SHADER__SET_VEC2_IMPL(program, uTexCoordScale, material->uvScale);
 
     /* --- Set color material maps --- */
 
-    R3D_SHADER_SET_COL4_SELECT(scene.geometry, shader, uAlbedoColor, material->albedo.color);
-    R3D_SHADER_SET_COL3_SELECT(scene.geometry, shader, uEmissionColor, material->emission.color);
+    R3D_SHADER__SET_COL4_IMPL(program, uAlbedoColor, material->albedo.color);
+    R3D_SHADER__SET_COL3_IMPL(program, uEmissionColor, material->emission.color);
 
     /* --- Bind active texture maps --- */
 
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uNormalMap, R3D_TEXTURE_SELECT(material->normal.texture.id, NORMAL));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
-    R3D_SHADER_BIND_SAMPLER_SELECT(scene.geometry, shader, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uNormalMap, R3D_TEXTURE_SELECT(material->normal.texture.id, NORMAL));
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
 
     /* --- Applying material parameters that are independent of shaders --- */
 
@@ -1520,16 +1560,49 @@ void raster_geometry(const r3d_render_call_t* call)
     r3d_driver_set_depth_state(material->depth);
     r3d_driver_set_stencil_state(material->stencil);
 
+    /* --- Depth pre-pass handling (monolith patch) --- */
+
+    if (mode != GEOMETRY_RASTER_FULL)
+    {
+        R3D_SHADER__SET_INT_IMPL(program, uDepthOnly, mode == GEOMETRY_RASTER_DEPTH_ONLY);
+    }
+
+    if (mode == GEOMETRY_RASTER_DEPTH_ONLY)
+    {
+        // Stencil is written by the shading pass, where only the visible fragment passes
+        r3d_driver_set_stencil_mask(0x00);
+        r3d_driver_set_depth_mask(GL_TRUE);
+    }
+    else if (mode == GEOMETRY_RASTER_EQUAL)
+    {
+        // Coplanar faces can produce bit-identical depths. Without the pre-pass the
+        // first one drawn wins (GL_LESS); with GL_EQUAL all of them would pass and the
+        // last one would win. So the first fragment that passes sets the top stencil bit
+        // and later ones at the same pixel fail the stencil test: same winner as before.
+        uint8_t ref = material->stencil.ref | GEOMETRY_PREPASS_STENCIL_BIT;
+        bool replace = (material->stencil.opPass == R3D_STENCIL_REPLACE);
+        r3d_driver_set_stencil_func(GL_NOTEQUAL, ref, GEOMETRY_PREPASS_STENCIL_BIT);
+        r3d_driver_set_stencil_op(GL_KEEP, GL_KEEP, GL_REPLACE);
+        r3d_driver_set_stencil_mask(replace ? 0xFF : GEOMETRY_PREPASS_STENCIL_BIT);
+        r3d_driver_set_depth_func(GL_EQUAL);
+        r3d_driver_set_depth_mask(GL_FALSE);
+    }
+    else
+    {
+        r3d_driver_set_stencil_mask(0xFF);
+        r3d_driver_set_depth_mask(GL_TRUE);
+    }
+
     /* --- Rendering the object corresponding to the draw call --- */
 
     if (r3d_render_has_instances(group))
     {
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uInstancing, true);
+        R3D_SHADER__SET_INT_IMPL(program, uInstancing, true);
         r3d_render_draw_instanced(call);
     }
     else
     {
-        R3D_SHADER_SET_INT_SELECT(scene.geometry, shader, uInstancing, false);
+        R3D_SHADER__SET_INT_IMPL(program, uInstancing, false);
         r3d_render_draw(call);
     }
 }
@@ -1999,12 +2072,40 @@ void pass_scene_geometry(void)
     R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_GBUFFER);
 
     #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && (!call->mesh.material.unlit))
+
+    if (R3D.depthPrepass)
+    {
+        // Monolith patch: depth pre-pass. With one big instanced draw there is no
+        // front-to-back order, so the (expensive) surface shader would otherwise run
+        // for every overdrawn fragment. Lay down the depth first, then shade with
+        // GL_EQUAL so only the visible fragment of each pixel runs the shader.
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        R3D_RENDER_FOR_EACH(call, COND && geometry_call_prepassable(call), &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
+        {
+            raster_geometry(call, GEOMETRY_RASTER_DEPTH_ONLY);
+        }
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
+
+    bool anyPrepassed = false;
     R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
     {
-        raster_geometry(call);
+        bool prepassed = R3D.depthPrepass && geometry_call_prepassable(call);
+        raster_geometry(call, prepassed ? GEOMETRY_RASTER_EQUAL : GEOMETRY_RASTER_FULL);
+        anyPrepassed |= prepassed;
     }
     #undef COND
 
+    if (anyPrepassed)
+    {
+        // Clear the tie-break bit again (the clear only touches the bits in the write mask)
+        const GLint zero = 0;
+        r3d_driver_set_stencil_mask(GEOMETRY_PREPASS_STENCIL_BIT);
+        glClearBufferiv(GL_STENCIL, 0, &zero);
+    }
+
+    r3d_driver_set_depth_mask(GL_TRUE);
+    r3d_driver_set_stencil_mask(0xFF);
     r3d_driver_set_depth_offset(0.0f, 0.0f);
     r3d_driver_set_depth_range(0.0f, 1.0f);
 }
