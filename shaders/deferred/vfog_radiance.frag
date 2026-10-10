@@ -239,6 +239,41 @@ void main()
     float invRange = 1.0 / max(uLight.range, 1e-4);
     float invEpsilon = 1.0 / max(uLight.innerCutOff - uLight.outerCutOff, 1e-4);
 
+    // Directional light (local patch 9, see patches.md): L, and so the phase function and
+    // the whole in-scatter factor, are constant along the ray; only the visibility varies.
+    // Same arithmetic in the same order as the generic loop below, just hoisted.
+    if (uLight.type == LIGHT_DIR)
+    {
+        float phase = PhaseFunction_Schlick(-uLight.direction, fragToCameraNorm);
+        vec3 LiDir = uVFog.scatteringDensity * uVFog.scatteringColor.rgb * phase * lightColor;
+
+        // Unshadowed rays (sky, surfaces >= range away): every step adds LiDir times the
+        // transmittance so far, a geometric series with a closed form. n = the loop's
+        // step count (equal up to float rounding of the accumulated l).
+        if (!hasShadow)
+        {
+            float n = ceil(rayDist / uVFog.stepSize);
+            float series = (transmittanceStep < 0.99999)
+                ? transmittanceStep * (1.0 - pow(transmittanceStep, n)) / (1.0 - transmittanceStep)
+                : n;    // no extinction: n steps of 1
+            radiance = LiDir * series * uVFog.stepSize;
+            rayDist = 0.0;
+        }
+
+        for (float l = 0; l < rayDist; l += uVFog.stepSize)
+        {
+            float visibility = VFog_SunVisibility(marchPos, fragDist, diskRot);
+            vec3 Li = LiDir * visibility;
+
+            transmittance *= transmittanceStep;
+            radiance += Li * transmittance * uVFog.stepSize;
+
+            marchPos += deltaStep;
+        }
+
+        rayDist = 0.0;  // skip the generic loop
+    }
+
     for (float l = 0; l < rayDist; l += uVFog.stepSize)
     {
         // Compute light direction and distance at each march step
