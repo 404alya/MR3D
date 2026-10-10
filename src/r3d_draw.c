@@ -233,6 +233,7 @@ static void raster_unlit(const r3d_render_call_t* call, bool opaque);
 
 static void pass_scene_shadows(void);
 static void pass_scene_shadow_minmax(void);
+static void pass_scene_fog_sunvol(void);
 static void pass_scene_probes(void);
 static void pass_scene_geometry(void);
 static void pass_scene_decals(void);
@@ -323,6 +324,11 @@ void R3D_End(void)
     }
 
     PROF_PASS(R3D_PROFILER_SHADOW_MINMAX, pass_scene_shadow_minmax());
+
+    if (R3D_MOD_LIGHT.fogSunVol.request.pending)
+    {
+        pass_scene_fog_sunvol();
+    }
 
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
@@ -522,6 +528,23 @@ void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShadow)
 void R3D_PushLightFixedShadow(R3D_Light light, R3D_ShadowMap map, Matrix lightViewProj, bool updateShadow)
 {
     r3d_light_push(&light, &map, updateShadow, &lightViewProj);
+}
+
+static float fogSunVolBakeMs;   //< local patch, see pass_scene_fog_sunvol()
+
+void R3D_BakeFogSunVisibility(R3D_ShadowMap map, Matrix lightViewProj, BoundingBox region, float voxelSize, int subsamples)
+{
+    r3d_light_request_fog_sunvol(&map, lightViewProj, region, voxelSize, subsamples);
+}
+
+void R3D_ClearFogSunVisibility(void)
+{
+    r3d_light_clear_fog_sunvol();
+}
+
+float R3D_GetFogSunVisibilityBakeTime(void)
+{
+    return fogSunVolBakeMs;
 }
 
 void R3D_PushProbe(R3D_Probe probe, bool updateProbe)
@@ -1949,6 +1972,52 @@ void pass_scene_shadow_minmax(void)
     r3d_target_invalidate_cache(); //< We bound our own framebuffer
 }
 
+// Local patch (see patches.md): bakes the fog's sun-visibility volume from the shadow
+// layer the request rendered this frame (pass_scene_shadows), one draw per z slice.
+// Runs once per bake (map load), so it may block: glFinish around it for the bake time.
+void pass_scene_fog_sunvol(void)
+{
+    r3d_light_fog_sunvol_t* vol = &R3D_MOD_LIGHT.fogSunVol;
+    r3d_light_fog_sunvol_request_t req = vol->request;
+    vol->request.pending = false;
+
+    glFinish();
+    double t0 = GetTime();
+
+    if (!r3d_light_prepare_fog_sunvol()) return;
+
+    r3d_driver_disable(GL_STENCIL_TEST);
+    r3d_driver_disable(GL_DEPTH_TEST);
+    r3d_driver_disable(GL_CULL_FACE);
+    r3d_driver_disable(GL_BLEND);
+    r3d_driver_disable(GL_SCISSOR_TEST);
+
+    R3D_SHADER_USE(prepare.fogSunVol);
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
+    R3D_SHADER_SET_MAT4(prepare.fogSunVol, uLightViewProj, req.viewProj);
+    R3D_SHADER_SET_INT(prepare.fogSunVol, uLayer, req.layer);
+    R3D_SHADER_SET_VEC3(prepare.fogSunVol, uVolMin, req.min);
+    R3D_SHADER_SET_VEC3(prepare.fogSunVol, uVoxel, req.voxel);
+    R3D_SHADER_SET_INT(prepare.fogSunVol, uSub, req.sub);
+    R3D_SHADER_SET_FLOAT(prepare.fogSunVol, uBias, req.bias);
+
+    for (int z = 0; z < req.dims[2]; z++)
+    {
+        r3d_light_bind_fog_sunvol_slice(z);
+        R3D_SHADER_SET_INT(prepare.fogSunVol, uSlice, z);
+        R3D_RENDER_SCREEN();
+    }
+
+    r3d_target_invalidate_cache(); //< We bound our own framebuffer
+    vol->valid = true;
+
+    glFinish();
+    fogSunVolBakeMs = (float)((GetTime() - t0) * 1000.0);
+    R3D_TRACELOG(LOG_INFO, "Fog sun volume baked: %dx%dx%d voxels (%.2f MB), %.1f ms",
+                 req.dims[0], req.dims[1], req.dims[2],
+                 (double)req.dims[0] * req.dims[1] * req.dims[2] / (1024.0 * 1024.0), fogSunVolBakeMs);
+}
+
 void pass_scene_probes(void)
 {
     #define RASTER_PROBE(opaque)                                    \
@@ -2605,6 +2674,19 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     R3D_SHADER_USE(deferred.vfogRadiance);
     R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
     R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uShadowDirMinMaxTex, r3d_light_shadow_minmax_map());
+
+    // Baked sun visibility (local patch, see pass_scene_fog_sunvol)
+    const r3d_light_fog_sunvol_t* sunVol = &R3D_MOD_LIGHT.fogSunVol;
+    R3D_SHADER_SET_INT(deferred.vfogRadiance, uFogSunVolEnabled, sunVol->valid ? 1 : 0);
+    if (sunVol->valid)
+    {
+        R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uFogSunVolTex, sunVol->texture);
+        R3D_SHADER_SET_VEC3(deferred.vfogRadiance, uFogSunVolMin, sunVol->min);
+        R3D_SHADER_SET_VEC3(deferred.vfogRadiance, uFogSunVolInvExtent,
+            (Vector3){ 1.0f / sunVol->extent.x, 1.0f / sunVol->extent.y, 1.0f / sunVol->extent.z });
+        R3D_SHADER_SET_VEC3(deferred.vfogRadiance, uFogSunVolHalfTexel,
+            (Vector3){ 0.5f / sunVol->dims[0], 0.5f / sunVol->dims[1], 0.5f / sunVol->dims[2] });
+    }
 
     R3D_LIGHT_FOR_EACH_VISIBLE(light)
     {

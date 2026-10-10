@@ -46,6 +46,14 @@ uniform samplerCubeArrayShadow uShadowOmniTex;
 
 uniform sampler2DArray uShadowDirMinMaxTex;     // RG = min/max depth per 16x16 texels (local patch)
 
+// Baked sun visibility of directional lights (local patch, see patches.md): R = mean
+// shadow visibility per voxel over the box [uFogSunVolMin, uFogSunVolMin + extent]
+uniform sampler3D uFogSunVolTex;
+uniform bool uFogSunVolEnabled;
+uniform vec3 uFogSunVolMin;
+uniform vec3 uFogSunVolInvExtent;   // 1 / extent
+uniform vec3 uFogSunVolHalfTexel;   // half a voxel in texture coordinates
+
 // ================================
 // Helper Includes
 // ================================
@@ -122,10 +130,25 @@ float VFog_SampleShadowDir(vec3 Pws, float fadeDist, mat2 diskRot)
     }
 
     vec3 distToBorder = min(projCoords, 1.0 - projCoords);
-    float edgeFade = smoothstep(0.0, 0.05, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
+    float edgeFade = smoothstep(0.0, SHADOW_DIR_EDGE_FADE, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
     float distFade = smoothstep(uLight.range, uLight.range * 0.75, fadeDist);
 
     return mix(1.0, shadow, edgeFade * distFade * uLight.shadowOpacity);
+}
+
+// Directional shadow visibility at Pws: one trilinear fetch of the baked volume inside
+// it (local patch, see patches.md), else VFog_SampleShadowDir. Same fades as there:
+// distFade by fadeDist; edgeFade is 1 wherever the shadow is weighted (see above).
+float VFog_SunVisibility(vec3 Pws, float fadeDist, mat2 diskRot)
+{
+    vec3 uvw = (Pws - uFogSunVolMin) * uFogSunVolInvExtent;
+    if (uFogSunVolEnabled && all(greaterThanEqual(uvw, uFogSunVolHalfTexel)) && all(lessThanEqual(uvw, 1.0 - uFogSunVolHalfTexel)))
+    {
+        float shadow = texture(uFogSunVolTex, uvw).r;
+        float distFade = smoothstep(uLight.range, uLight.range * 0.75, fadeDist);
+        return mix(1.0, shadow, distFade * uLight.shadowOpacity);
+    }
+    return VFog_SampleShadowDir(Pws, fadeDist, diskRot);
 }
 
 // Computes the march range [tEnter, tExit] along rayDir (from rayOrigin),
@@ -230,7 +253,7 @@ void main()
         {
             switch (uLight.type)
             {
-            case LIGHT_DIR:  visibility *= VFog_SampleShadowDir(marchPos, fragDist, diskRot); break;
+            case LIGHT_DIR:  visibility *= VFog_SunVisibility(marchPos, fragDist, diskRot); break;
             case LIGHT_SPOT: visibility *= L_SampleShadowSpot(uLight, marchPos, 1.0, diskRot); break;
             case LIGHT_OMNI: visibility *= L_SampleShadowOmni(uLight, marchPos, 1.0, diskRot); break;
             }

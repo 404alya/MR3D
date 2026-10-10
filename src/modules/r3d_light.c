@@ -16,6 +16,7 @@
 #include <float.h>
 
 #include "../common/r3d_helper.h"
+#include "./r3d_driver.h"
 #include "../r3d_core_state.h"
 
 // ========================================
@@ -658,6 +659,10 @@ void r3d_light_quit(void)
         shadow_array_destroy(&R3D_MOD_LIGHT.shadowArrays[i]);
     }
 
+    r3d_light_fog_sunvol_t* vol = &R3D_MOD_LIGHT.fogSunVol;
+    if (vol->texture != 0)     glDeleteTextures(1, &vol->texture);
+    if (vol->framebuffer != 0) glDeleteFramebuffers(1, &vol->framebuffer);
+
     R3D_LIST_DESTROY(R3D_MOD_LIGHT.listShadowJobs);
     R3D_LIST_DESTROY(R3D_MOD_LIGHT.listLightData);
 }
@@ -822,4 +827,113 @@ r3d_light_shadow_cache_t* r3d_light_shadow_cache(R3D_LightType type, int layer)
 {
     R3D_ASSERT(layer >= 0);
     return &R3D_LIST_GET(R3D_MOD_LIGHT.shadowArrays[type].cache, r3d_light_shadow_cache_t, layer);
+}
+
+// ========================================
+// FOG SUN-VISIBILITY VOLUME (local patch, see patches.md)
+// ========================================
+
+bool r3d_light_request_fog_sunvol(const R3D_ShadowMap* map, Matrix viewProj, BoundingBox region, float voxelSize, int subsamples)
+{
+    if (map->type != R3D_LIGHT_DIR || !r3d_light_shadow_layer_is_valid(R3D_LIGHT_DIR, (int)map->handle - 1))
+    {
+        R3D_TRACELOG(LOG_WARNING, "Fog sun volume -> needs a valid directional shadow map");
+        return false;
+    }
+
+    Vector3 size = Vector3Subtract(region.max, region.min);
+    if (voxelSize <= 0.0f || size.x <= 0.0f || size.y <= 0.0f || size.z <= 0.0f)
+    {
+        R3D_TRACELOG(LOG_WARNING, "Fog sun volume -> invalid region or voxel size");
+        return false;
+    }
+
+    GLint max3D = 0;
+    glGetIntegerv(GL_MAX_3D_TEXTURE_SIZE, &max3D);
+
+    r3d_light_fog_sunvol_request_t req = {
+        .pending  = true,
+        .layer    = (int)map->handle - 1,
+        .viewProj = viewProj,
+        .min      = region.min,
+        .sub      = R3D_CLAMP(subsamples, 1, 8),
+        .bias     = map->depthBias,
+    };
+    float axis[3] = { size.x, size.y, size.z };
+    for (int i = 0; i < 3; i++)
+    {
+        req.dims[i] = (int)ceilf(axis[i] / voxelSize);
+        if (req.dims[i] < 2 || req.dims[i] > max3D)
+        {
+            R3D_TRACELOG(LOG_WARNING, "Fog sun volume -> %d voxels on an axis (limit %d)", req.dims[i], max3D);
+            return false;
+        }
+    }
+    req.voxel = (Vector3){ size.x / req.dims[0], size.y / req.dims[1], size.z / req.dims[2] };
+
+    // Render the layer with the bake's matrix this frame; it is then sampled consistently
+    // if the caller keeps pushing it without updates
+    r3d_light_shadow_cache_t* cache = r3d_light_shadow_cache(R3D_LIGHT_DIR, req.layer);
+    cache->viewProj = viewProj;
+    cache->rendered = true;
+
+    r3d_light_shadow_job_t job = {
+        .frustum     = R3D_ComputeFrustum(viewProj),
+        .viewProj    = viewProj,
+        .cullMask    = map->cullMask,
+        .type        = R3D_LIGHT_DIR,
+        .shadowLayer = req.layer,
+    };
+    R3D_LIST_PUSH(R3D_MOD_LIGHT.listShadowJobs, job);
+
+    R3D_MOD_LIGHT.fogSunVol.request = req;
+    return true;
+}
+
+void r3d_light_clear_fog_sunvol(void)
+{
+    R3D_MOD_LIGHT.fogSunVol.valid = false;
+    R3D_MOD_LIGHT.fogSunVol.request.pending = false;
+}
+
+bool r3d_light_prepare_fog_sunvol(void)
+{
+    r3d_light_fog_sunvol_t* vol = &R3D_MOD_LIGHT.fogSunVol;
+    const r3d_light_fog_sunvol_request_t* req = &vol->request;
+
+    if (vol->texture == 0 || memcmp(vol->dims, req->dims, sizeof(vol->dims)) != 0)
+    {
+        if (vol->texture == 0) glGenTextures(1, &vol->texture);
+        if (vol->framebuffer == 0) glGenFramebuffers(1, &vol->framebuffer);
+
+        glBindTexture(GL_TEXTURE_3D, vol->texture);
+        r3d_driver_clear_errors();
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, req->dims[0], req->dims[1], req->dims[2], 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+        if (r3d_driver_check_error("Fog sun volume -> texture allocation"))
+        {
+            glBindTexture(GL_TEXTURE_3D, 0);
+            memset(vol->dims, 0, sizeof(vol->dims));
+            vol->valid = false;
+            return false;
+        }
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_3D, 0);
+        memcpy(vol->dims, req->dims, sizeof(vol->dims));
+    }
+
+    vol->min = req->min;
+    vol->extent = (Vector3){ req->voxel.x * req->dims[0], req->voxel.y * req->dims[1], req->voxel.z * req->dims[2] };
+    return true;
+}
+
+void r3d_light_bind_fog_sunvol_slice(int slice)
+{
+    r3d_light_fog_sunvol_t* vol = &R3D_MOD_LIGHT.fogSunVol;
+    glBindFramebuffer(GL_FRAMEBUFFER, vol->framebuffer);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, vol->texture, 0, slice);
+    glViewport(0, 0, vol->dims[0], vol->dims[1]);
 }

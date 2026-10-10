@@ -28,6 +28,7 @@
 #include <shaders/blur_up.frag.h>
 #include <shaders/pyramid.frag.h>
 #include <shaders/shadow_minmax.frag.h>
+#include <shaders/fog_sunvol.frag.h>
 #include <shaders/ssao.frag.h>
 #include <shaders/ssil.frag.h>
 #include <shaders/ssgi.frag.h>
@@ -405,6 +406,27 @@ bool r3d_shader_load_prepare_shadow_minmax(r3d_shader_custom_t* custom)
     USE_SHADER(shadowMinMax);
     SET_SAMPLER(shadowMinMax, uShadowTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
     SET_SAMPLER(shadowMinMax, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+
+    return true;
+}
+
+bool r3d_shader_load_prepare_fog_sunvol(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    DECL_SHADER(r3d_shader_prepare_fog_sunvol_t, prepare, fogSunVol);
+    LOAD_SHADER(fogSunVol, SCREEN_VERT, FOG_SUNVOL_FRAG);
+
+    GET_LOCATION(fogSunVol, uLightViewProj);
+    GET_LOCATION(fogSunVol, uLayer);
+    GET_LOCATION(fogSunVol, uVolMin);
+    GET_LOCATION(fogSunVol, uVoxel);
+    GET_LOCATION(fogSunVol, uSlice);
+    GET_LOCATION(fogSunVol, uSub);
+    GET_LOCATION(fogSunVol, uBias);
+
+    USE_SHADER(fogSunVol);
+    SET_SAMPLER(fogSunVol, uShadowTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
 
     return true;
 }
@@ -1521,6 +1543,12 @@ bool r3d_shader_load_deferred_vfog_radiance(r3d_shader_custom_t* custom)
     SET_SAMPLER(vfogRadiance, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
     SET_SAMPLER(vfogRadiance, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
     SET_SAMPLER(vfogRadiance, uShadowDirMinMaxTex, R3D_SHADER_SAMPLER_SHADOW_DIR_MINMAX);
+    SET_SAMPLER(vfogRadiance, uFogSunVolTex, R3D_SHADER_SAMPLER_FOG_SUNVOL);
+
+    GET_LOCATION(vfogRadiance, uFogSunVolEnabled);
+    GET_LOCATION(vfogRadiance, uFogSunVolMin);
+    GET_LOCATION(vfogRadiance, uFogSunVolInvExtent);
+    GET_LOCATION(vfogRadiance, uFogSunVolHalfTexel);
 
     return true;
 }
@@ -1887,6 +1915,7 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(prepare.blurUp);
     UNLOAD_SHADER(prepare.pyramid);
     UNLOAD_SHADER(prepare.shadowMinMax);
+    UNLOAD_SHADER(prepare.fogSunVol);
     UNLOAD_SHADER(prepare.downsample);
     UNLOAD_SHADER(prepare.ssao);
     UNLOAD_SHADER(prepare.ssil);
