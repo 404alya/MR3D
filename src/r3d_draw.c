@@ -7,9 +7,11 @@
  */
 
 #include <r3d/r3d_draw.h>
+#include <r3d/r3d_profiler.h>
 #include <r3d_config.h>
 #include <raymath.h>
 #include <stddef.h>
+#include <string.h>
 #include <float.h>
 #include <rlgl.h>
 #include <glad.h>
@@ -51,6 +53,155 @@
 
 #define IS_SHADOW_CAST_ONLY(mode)               \
     ((R3D_SHADOW_CAST_ONLY_MASK & (1 << (mode))) != 0)
+
+// ========================================
+// GPU PROFILER (local patch, see patches.md)
+// ========================================
+
+// Per-pass GL_TIME_ELAPSED queries around the passes of R3D_End(), plus GL_TIMESTAMP
+// queries at its start and end. Each frame records into one slot of a ring; a slot is
+// read back only once its last query is available, and before the ring wraps around,
+// so the CPU doesn't wait on the GPU. Compiled in with -DR3D_GPU_PROFILER; without it
+// PROF_* expand to nothing and the public functions are stubs.
+
+#ifdef R3D_GPU_PROFILER
+
+#define PROF_RING  4    //< frames in flight; drivers queue at most ~3, so a full ring never stalls
+#define PROF_QUEUE 16   //< finished results waiting for R3D_PopProfilerFrame()
+
+typedef struct {
+    GLuint pass[R3D_PROFILER_PASS_COUNT];
+    GLuint tsBegin, tsEnd;
+    bool used[R3D_PROFILER_PASS_COUNT];
+    bool pending;                       //< recorded, not read back yet
+    uint64_t id;
+    int tag;
+} prof_slot_t;
+
+static struct {
+    bool enabled;
+    bool created;
+    bool recording;                     //< inside R3D_End() of a profiled frame
+    int active;                         //< open pass or -1 (TIME_ELAPSED queries can't nest)
+    int slot;                           //< slot of the current / last recorded frame
+    int tag;
+    uint64_t nextId;
+    prof_slot_t slots[PROF_RING];
+    R3D_ProfilerFrame queue[PROF_QUEUE];
+    int queueHead, queueCount, dropped;
+} PROF = { .active = -1, .tag = -1 };
+
+static void prof_read_slot(prof_slot_t* s)
+{
+    R3D_ProfilerFrame f = { .id = s->id, .tag = s->tag };
+
+    GLuint64 t0 = 0, t1 = 0;
+    glGetQueryObjectui64v(s->tsBegin, GL_QUERY_RESULT, &t0);
+    glGetQueryObjectui64v(s->tsEnd, GL_QUERY_RESULT, &t1);
+    f.totalMs = (float)((double)(t1 - t0) * 1e-6);
+
+    for (int i = 0; i < R3D_PROFILER_PASS_COUNT; i++) {
+        if (!s->used[i]) continue;
+        GLuint64 ns = 0;
+        glGetQueryObjectui64v(s->pass[i], GL_QUERY_RESULT, &ns);
+        f.passMs[i] = (float)((double)ns * 1e-6);
+        f.ran[i] = true;
+    }
+    s->pending = false;
+
+    if (PROF.queueCount == PROF_QUEUE) {
+        PROF.queueHead = (PROF.queueHead + 1) % PROF_QUEUE;
+        PROF.queueCount--;
+        PROF.dropped++;
+    }
+    PROF.queue[(PROF.queueHead + PROF.queueCount) % PROF_QUEUE] = f;
+    PROF.queueCount++;
+}
+
+// Reads back finished slots, oldest first; stops at the first unfinished one so results
+// stay in order. Non-blocking unless 'wait' is set.
+static void prof_collect(bool wait)
+{
+    for (int k = 1; k <= PROF_RING; k++) {
+        prof_slot_t* s = &PROF.slots[(PROF.slot + k) % PROF_RING];
+        if (!s->pending) continue;
+        if (!wait) {
+            GLuint available = GL_FALSE;
+            glGetQueryObjectuiv(s->tsEnd, GL_QUERY_RESULT_AVAILABLE, &available);
+            if (!available) break;
+        }
+        prof_read_slot(s);
+    }
+}
+
+static void prof_frame_begin(void)
+{
+    if (!PROF.enabled) return;
+
+    if (!PROF.created) {
+        for (int i = 0; i < PROF_RING; i++) {
+            glGenQueries(R3D_PROFILER_PASS_COUNT, PROF.slots[i].pass);
+            glGenQueries(1, &PROF.slots[i].tsBegin);
+            glGenQueries(1, &PROF.slots[i].tsEnd);
+        }
+        PROF.created = true;
+    }
+
+    prof_collect(false);
+
+    PROF.slot = (PROF.slot + 1) % PROF_RING;
+    prof_slot_t* s = &PROF.slots[PROF.slot];
+    if (s->pending) prof_read_slot(s);  //< ring full: only if the GPU is > PROF_RING frames behind
+
+    memset(s->used, 0, sizeof(s->used));
+    s->id = PROF.nextId++;
+    s->tag = PROF.tag;
+    glQueryCounter(s->tsBegin, GL_TIMESTAMP);
+    PROF.recording = true;
+}
+
+static void prof_frame_end(void)
+{
+    if (!PROF.recording) return;
+    prof_slot_t* s = &PROF.slots[PROF.slot];
+    glQueryCounter(s->tsEnd, GL_TIMESTAMP);
+    s->pending = true;
+    PROF.recording = false;
+}
+
+static void prof_begin(R3D_ProfilerPass pass)
+{
+    if (!PROF.recording) return;
+    prof_slot_t* s = &PROF.slots[PROF.slot];
+    if (PROF.active >= 0 || s->used[pass]) return;  //< no nesting, one query per pass and frame
+    glBeginQuery(GL_TIME_ELAPSED, s->pass[pass]);
+    s->used[pass] = true;
+    PROF.active = (int)pass;
+}
+
+static void prof_end(void)
+{
+    if (PROF.active < 0) return;
+    glEndQuery(GL_TIME_ELAPSED);
+    PROF.active = -1;
+}
+
+#define PROF_FRAME_BEGIN()  prof_frame_begin()
+#define PROF_FRAME_END()    prof_frame_end()
+#define PROF_BEGIN(pass)    prof_begin(pass)
+#define PROF_END()          prof_end()
+
+#else
+
+#define PROF_FRAME_BEGIN()  ((void)0)
+#define PROF_FRAME_END()    ((void)0)
+#define PROF_BEGIN(pass)    ((void)0)
+#define PROF_END()          ((void)0)
+
+#endif // R3D_GPU_PROFILER
+
+// Times one pass call: PROF_PASS(R3D_PROFILER_SSAO, ssaoSource = pass_prepare_ssao());
+#define PROF_PASS(pass, ...) do { PROF_BEGIN(pass); __VA_ARGS__; PROF_END(); } while (0)
 
 // ========================================
 // INTERNAL FUNCTIONS
@@ -140,6 +291,8 @@ void R3D_BeginPro(R3D_View view)
 
 void R3D_End(void)
 {
+    PROF_FRAME_BEGIN();
+
     r3d_render_prepare_drawing(); // bind global VAO
 
     /* --- Invalidates OpenGL cache and save some infos --- */
@@ -158,10 +311,10 @@ void R3D_End(void)
 
     if (r3d_light_has_shadow_job())
     {
-        pass_scene_shadows();
+        PROF_PASS(R3D_PROFILER_SHADOWS, pass_scene_shadows());
     }
 
-    pass_scene_shadow_minmax();
+    PROF_PASS(R3D_PROFILER_SHADOW_MINMAX, pass_scene_shadow_minmax());
 
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
@@ -177,7 +330,7 @@ void R3D_End(void)
 
         if (r3d_env_has_any_probe_jobs())
         {
-            pass_scene_probes();
+            PROF_PASS(R3D_PROFILER_PROBES, pass_scene_probes());
         }
     }
 
@@ -210,10 +363,10 @@ void R3D_End(void)
 
     if (r3d_render_has_opaque())
     {
-        pass_scene_geometry();
+        PROF_PASS(R3D_PROFILER_GEOMETRY, pass_scene_geometry());
 
-        if (r3d_render_has_decals()) pass_scene_decals();
-        if (r3d_light_has_visible()) pass_deferred_lights();
+        if (r3d_render_has_decals()) PROF_PASS(R3D_PROFILER_DECALS, pass_scene_decals());
+        if (r3d_light_has_visible()) PROF_PASS(R3D_PROFILER_LIGHTS, pass_deferred_lights());
 
         bool ssao = R3D.environment.ssao.enabled;
         bool ssil = R3D.environment.ssil.enabled;
@@ -224,20 +377,22 @@ void R3D_End(void)
 
         if (ssao || ssil || ssgi || ssr || vfog || dof)
         {
+            PROF_BEGIN(R3D_PROFILER_PYRAMID);
             pass_prepare_pyramid();
 
             if (ssao || ssil || ssgi || ssr) pass_prepare_downsample(R3D_TARGET_NORMAL, 1);
             // skip ssr check for radiance, we re-downsample during ssr for the full ambient reflection
             if (ssil || ssgi) pass_prepare_downsample(R3D_TARGET_RADIANCE, 1);
+            PROF_END();
         }
 
-        if (ssao) ssaoSource = pass_prepare_ssao();
-        if (ssil) ssilSource = pass_prepare_ssil();
-        if (ssgi) ssgiSource = pass_prepare_ssgi();
-        pass_deferred_ambient(ssaoSource, ssilSource, ssgiSource);
+        if (ssao) PROF_PASS(R3D_PROFILER_SSAO, ssaoSource = pass_prepare_ssao());
+        if (ssil) PROF_PASS(R3D_PROFILER_SSIL, ssilSource = pass_prepare_ssil());
+        if (ssgi) PROF_PASS(R3D_PROFILER_SSGI, ssgiSource = pass_prepare_ssgi());
+        PROF_PASS(R3D_PROFILER_AMBIENT, pass_deferred_ambient(ssaoSource, ssilSource, ssgiSource));
 
-        if (ssr) ssrSource = pass_prepare_ssr();
-        pass_deferred_compose(sceneTarget, ssrSource);
+        if (ssr) PROF_PASS(R3D_PROFILER_SSR, ssrSource = pass_prepare_ssr());
+        PROF_PASS(R3D_PROFILER_COMPOSE, pass_deferred_compose(sceneTarget, ssrSource));
     }
     else
     {
@@ -251,11 +406,11 @@ void R3D_End(void)
 
     /* --- Then background/fog and forward rendering --- */
 
-    pass_scene_background(sceneTarget);
+    PROF_PASS(R3D_PROFILER_BACKGROUND, pass_scene_background(sceneTarget));
 
     if (R3D.environment.fog.mode != R3D_FOG_DISABLED)
     {
-        pass_deferred_fog(sceneTarget);
+        PROF_PASS(R3D_PROFILER_FOG, pass_deferred_fog(sceneTarget));
     }
 
     if (R3D.environment.volumetricFog.enabled)
@@ -263,7 +418,7 @@ void R3D_End(void)
         pass_deferred_volumetric_fog(sceneTarget);
     }
 
-    pass_scene_forward(sceneTarget);
+    PROF_PASS(R3D_PROFILER_FORWARD, pass_scene_forward(sceneTarget));
 
     /* --- Applying effects over the scene and final blit --- */
 
@@ -272,31 +427,31 @@ void R3D_End(void)
 
     if (R3D.environment.dof.mode != R3D_DOF_DISABLED)
     {
-        sceneTarget = pass_post_dof(sceneTarget);
+        PROF_PASS(R3D_PROFILER_DOF, sceneTarget = pass_post_dof(sceneTarget));
     }
 
     if (R3D.environment.bloom.mode != R3D_BLOOM_DISABLED)
     {
-        sceneTarget = pass_post_bloom(sceneTarget);
+        PROF_PASS(R3D_PROFILER_BLOOM, sceneTarget = pass_post_bloom(sceneTarget));
     }
 
     if (R3D.environment.autoExposure.enabled)
     {
-        sceneTarget = pass_post_auto_exposure(sceneTarget);
+        PROF_PASS(R3D_PROFILER_AUTO_EXPOSURE, sceneTarget = pass_post_auto_exposure(sceneTarget));
     }
 
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_POST, sceneTarget);
-    sceneTarget = pass_post_output(sceneTarget);
+    PROF_PASS(R3D_PROFILER_OUTPUT, sceneTarget = pass_post_output(sceneTarget));
 
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_OUTPUT, sceneTarget);
 
     switch (R3D.aaMode)
     {
     case R3D_ANTI_ALIASING_MODE_FXAA:
-        sceneTarget = pass_post_fxaa(sceneTarget);
+        PROF_PASS(R3D_PROFILER_AA, sceneTarget = pass_post_fxaa(sceneTarget));
         break;
     case R3D_ANTI_ALIASING_MODE_SMAA:
-        sceneTarget = pass_post_smaa(sceneTarget);
+        PROF_PASS(R3D_PROFILER_AA, sceneTarget = pass_post_smaa(sceneTarget));
         break;
     default:
         break;
@@ -304,6 +459,7 @@ void R3D_End(void)
 
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_FINAL, sceneTarget);
 
+    PROF_BEGIN(R3D_PROFILER_BLIT);
     switch (R3D.outputMode)
     {
     case R3D_OUTPUT_SCENE:    blit_to_screen(r3d_target_swap_scene(sceneTarget)); break;
@@ -319,11 +475,14 @@ void R3D_End(void)
     case R3D_OUTPUT_BLOOM:    visualize_to_screen(R3D_TARGET_BLOOM); break;
     case R3D_OUTPUT_DOF:      visualize_to_screen(R3D_TARGET_DOF_COC); break;
     }
+    PROF_END();
 
     /* --- Reset internal stuff and states changed by R3D --- */
 
     r3d_stack_reset(R3D.stack);
     cleanup_after_render();
+
+    PROF_FRAME_END();
 }
 
 void R3D_BeginCluster(BoundingBox aabb)
@@ -2320,13 +2479,16 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
 
     R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
 
+    PROF_BEGIN(R3D_PROFILER_VFOG_TRANSMITTANCE);
     R3D_SHADER_USE(deferred.vfogTransmittance);
     R3D_SHADER_BIND_SAMPLER(deferred.vfogTransmittance, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
 
     R3D_RENDER_SCREEN();
+    PROF_END();
 
     /* --- Accumulate radiance in half resolution --- */
 
+    PROF_BEGIN(R3D_PROFILER_VFOG_RADIANCE);
     R3D_TARGET_BIND_CLEAR(1, false, R3D_TARGET_VFOG_RAD);
 
     r3d_driver_enable(GL_SCISSOR_TEST);
@@ -2372,9 +2534,11 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
 
     r3d_driver_set_scissor(0, 0, R3D_TARGET_SIZE_W, R3D_TARGET_SIZE_H);
     r3d_driver_disable(GL_SCISSOR_TEST);
+    PROF_END();
 
     /* --- Compose radiance to the scene --- */
 
+    PROF_BEGIN(R3D_PROFILER_VFOG_COMPOSE);
     R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
     R3D_SHADER_USE(deferred.vfogCompose);
 
@@ -2385,6 +2549,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
 
     R3D_RENDER_SCREEN();
+    PROF_END();
 }
 
 void pass_scene_forward(r3d_target_t sceneTarget)
@@ -2988,3 +3153,106 @@ void cleanup_after_render(void)
     }
 #endif
 }
+
+// ========================================
+// GPU PROFILER API (local patch, see patches.md)
+// ========================================
+
+static const char* PROF_PASS_NAMES[R3D_PROFILER_PASS_COUNT] = {
+    [R3D_PROFILER_SHADOWS]            = "shadow maps",
+    [R3D_PROFILER_SHADOW_MINMAX]      = "shadow min/max",
+    [R3D_PROFILER_PROBES]             = "probes",
+    [R3D_PROFILER_GEOMETRY]           = "geometry",
+    [R3D_PROFILER_DECALS]             = "decals",
+    [R3D_PROFILER_LIGHTS]             = "lights",
+    [R3D_PROFILER_PYRAMID]            = "depth pyramid",
+    [R3D_PROFILER_SSAO]               = "SSAO",
+    [R3D_PROFILER_SSIL]               = "SSIL",
+    [R3D_PROFILER_SSGI]               = "SSGI",
+    [R3D_PROFILER_SSR]                = "SSR",
+    [R3D_PROFILER_AMBIENT]            = "ambient",
+    [R3D_PROFILER_COMPOSE]            = "compose",
+    [R3D_PROFILER_BACKGROUND]         = "background",
+    [R3D_PROFILER_FOG]                = "fog",
+    [R3D_PROFILER_VFOG_TRANSMITTANCE] = "vfog transmit",
+    [R3D_PROFILER_VFOG_RADIANCE]      = "vfog radiance",
+    [R3D_PROFILER_VFOG_COMPOSE]       = "vfog upsample",
+    [R3D_PROFILER_FORWARD]            = "forward",
+    [R3D_PROFILER_DOF]                = "DoF",
+    [R3D_PROFILER_BLOOM]              = "bloom",
+    [R3D_PROFILER_AUTO_EXPOSURE]      = "auto exposure",
+    [R3D_PROFILER_OUTPUT]             = "tonemap",
+    [R3D_PROFILER_AA]                 = "FXAA/SMAA",
+    [R3D_PROFILER_BLIT]               = "blit",
+};
+
+const char* R3D_GetProfilerPassName(R3D_ProfilerPass pass)
+{
+    if ((int)pass < 0 || pass >= R3D_PROFILER_PASS_COUNT) return "?";
+    return PROF_PASS_NAMES[pass];
+}
+
+#ifdef R3D_GPU_PROFILER
+
+bool R3D_IsProfilerAvailable(void)
+{
+    return true;
+}
+
+void R3D_SetProfilerEnabled(bool enabled)
+{
+    if (enabled == PROF.enabled) return;
+    if (!enabled && PROF.created) {
+        for (int i = 0; i < PROF_RING; i++) {
+            glDeleteQueries(R3D_PROFILER_PASS_COUNT, PROF.slots[i].pass);
+            glDeleteQueries(1, &PROF.slots[i].tsBegin);
+            glDeleteQueries(1, &PROF.slots[i].tsEnd);
+        }
+        memset(PROF.slots, 0, sizeof(PROF.slots));
+        PROF.created = false;
+        PROF.queueHead = PROF.queueCount = 0;
+    }
+    PROF.enabled = enabled;
+}
+
+bool R3D_IsProfilerEnabled(void)
+{
+    return PROF.enabled;
+}
+
+void R3D_SetProfilerTag(int tag)
+{
+    PROF.tag = tag;
+}
+
+bool R3D_PopProfilerFrame(R3D_ProfilerFrame* frame)
+{
+    if (PROF.enabled) prof_collect(false);
+    if (PROF.queueCount == 0) return false;
+    *frame = PROF.queue[PROF.queueHead];
+    PROF.queueHead = (PROF.queueHead + 1) % PROF_QUEUE;
+    PROF.queueCount--;
+    return true;
+}
+
+void R3D_FlushProfiler(void)
+{
+    if (PROF.enabled && PROF.created) prof_collect(true);
+}
+
+int R3D_GetProfilerDroppedCount(void)
+{
+    return PROF.dropped;
+}
+
+#else
+
+bool R3D_IsProfilerAvailable(void) { return false; }
+void R3D_SetProfilerEnabled(bool enabled) { (void)enabled; }
+bool R3D_IsProfilerEnabled(void) { return false; }
+void R3D_SetProfilerTag(int tag) { (void)tag; }
+bool R3D_PopProfilerFrame(R3D_ProfilerFrame* frame) { (void)frame; return false; }
+void R3D_FlushProfiler(void) { }
+int R3D_GetProfilerDroppedCount(void) { return 0; }
+
+#endif // R3D_GPU_PROFILER
