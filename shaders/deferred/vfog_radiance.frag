@@ -143,6 +143,11 @@ void main()
     mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
     bool hasShadow = uLight.shadowLayer >= 0 && uLight.shadowOpacity != 0.0;
 
+    // L_SampleShadowDir fades the shadow out by the pixel's view depth (constant along
+    // the ray) and weights it by exactly 0 at depth >= range, e.g. on sky pixels.
+    // Skip its taps there: same result, no wasted PCF lookups on every march step.
+    if (uLight.type == LIGHT_DIR && depth >= uLight.range) hasShadow = false;
+
     // Precompute inverses used inside the loop
     float invRange = 1.0 / max(uLight.range, 1e-4);
     float invEpsilon = 1.0 / max(uLight.innerCutOff - uLight.outerCutOff, 1e-4);
