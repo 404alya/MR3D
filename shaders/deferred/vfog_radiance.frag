@@ -70,7 +70,11 @@ float PhaseFunction_Schlick(vec3 w0, vec3 w1)
 // when the reference depth is in front of (or behind) every texel the 8 PCF taps can
 // touch, each tap returns exactly 1 (or 0), so the taps are skipped. The texels come
 // from the min/max depth tiles of uShadowDirMinMaxTex, 2x2 tiles cover the footprint.
-float VFog_SampleShadowDir(vec3 Pws, float Zvs, mat2 diskRot)
+// fadeDist replaces L_SampleShadowDir's view depth (local patch 4): the distance from
+// the eye to the surface behind the march, so the fade doesn't change when the camera
+// only turns. Within that distance (< range) every step on screen lies well inside the
+// camera-fitted map, so edgeFade is 1 there and doesn't depend on the camera either.
+float VFog_SampleShadowDir(vec3 Pws, float fadeDist, mat2 diskRot)
 {
     vec4 Pls = uLight.viewProj * vec4(Pws, 1.0);
     vec3 projCoords = Pls.xyz / Pls.w * 0.5 + 0.5;
@@ -118,7 +122,7 @@ float VFog_SampleShadowDir(vec3 Pws, float Zvs, mat2 diskRot)
 
     vec3 distToBorder = min(projCoords, 1.0 - projCoords);
     float edgeFade = smoothstep(0.0, 0.05, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
-    float distFade = smoothstep(uLight.range, uLight.range * 0.75, Zvs);
+    float distFade = smoothstep(uLight.range, uLight.range * 0.75, fadeDist);
 
     return mix(1.0, shadow, edgeFade * distFade * uLight.shadowOpacity);
 }
@@ -202,10 +206,10 @@ void main()
     mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
     bool hasShadow = uLight.shadowLayer >= 0 && uLight.shadowOpacity != 0.0;
 
-    // L_SampleShadowDir fades the shadow out by the pixel's view depth (constant along
-    // the ray) and weights it by exactly 0 at depth >= range, e.g. on sky pixels.
-    // Skip its taps there: same result, no wasted PCF lookups on every march step.
-    if (uLight.type == LIGHT_DIR && depth >= uLight.range) hasShadow = false;
+    // VFog_SampleShadowDir fades the shadow out by the distance to the surface behind the
+    // march (constant along the ray) and weights it by exactly 0 at fragDist >= range,
+    // e.g. on sky pixels. Skip its taps there: same result, no wasted PCF lookups.
+    if (uLight.type == LIGHT_DIR && fragDist >= uLight.range) hasShadow = false;
 
     // Precompute inverses used inside the loop
     float invRange = 1.0 / max(uLight.range, 1e-4);
@@ -225,7 +229,7 @@ void main()
         {
             switch (uLight.type)
             {
-            case LIGHT_DIR:  visibility *= VFog_SampleShadowDir(marchPos, depth, diskRot); break;
+            case LIGHT_DIR:  visibility *= VFog_SampleShadowDir(marchPos, fragDist, diskRot); break;
             case LIGHT_SPOT: visibility *= L_SampleShadowSpot(uLight, marchPos, 1.0, diskRot); break;
             case LIGHT_OMNI: visibility *= L_SampleShadowOmni(uLight, marchPos, 1.0, diskRot); break;
             }
