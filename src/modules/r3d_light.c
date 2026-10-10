@@ -81,6 +81,9 @@ static void shadow_array_destroy(r3d_light_shadow_array_t* arr)
 {
     if (arr->texture != 0)     glDeleteTextures(1, &arr->texture);
     if (arr->framebuffer != 0) glDeleteFramebuffers(1, &arr->framebuffer);
+    if (arr->minMaxTexture != 0)     glDeleteTextures(1, &arr->minMaxTexture);
+    if (arr->minMaxFramebuffer != 0) glDeleteFramebuffers(1, &arr->minMaxFramebuffer);
+    if (arr->minMaxMidTexture != 0)  glDeleteTextures(1, &arr->minMaxMidTexture);
 
     R3D_LIST_DESTROY(arr->cache);
     R3D_LIST_DESTROY(arr->freeList);
@@ -122,6 +125,34 @@ static bool shadow_array_expand(r3d_light_shadow_array_t* arr, uint32_t growth)
         glDeleteTextures(1, &arr->texture);
     }
     arr->texture = newTexture;
+
+    // Min/max map (local patch): reallocate with the new layer count; its content is
+    // rebuilt from the copied shadow layers by the next frame's reduction pass
+    if (arr->hasMinMax)
+    {
+        int mmSize = (arr->size + R3D_SHADOW_MINMAX_TILE - 1) / R3D_SHADOW_MINMAX_TILE;
+        if (arr->minMaxTexture == 0) glGenTextures(1, &arr->minMaxTexture);
+        if (arr->minMaxFramebuffer == 0) glGenFramebuffers(1, &arr->minMaxFramebuffer);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, arr->minMaxTexture);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RG32F, mmSize, mmSize, (GLsizei)newLayerCount, 0, GL_RG, GL_FLOAT, NULL);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        arr->minMaxStale = true;
+
+        if (arr->minMaxMidTexture == 0)
+        {
+            int midSize = (arr->size + 7) / 8;
+            glGenTextures(1, &arr->minMaxMidTexture);
+            glBindTexture(GL_TEXTURE_2D, arr->minMaxMidTexture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, midSize, midSize, 0, GL_RG, GL_FLOAT, NULL);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+    }
 
     // Resize the cache (new entries zero-initialized => valid = false)
     R3D_LIST_RESIZE(arr->cache, newLayerCount);
@@ -608,6 +639,7 @@ bool r3d_light_init(void)
     memset(&R3D_MOD_LIGHT, 0, sizeof(R3D_MOD_LIGHT));
 
     R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR]  = shadow_array_create(GL_TEXTURE_2D_ARRAY, R3D_HINT(R3D_HINT_SHADOW_DIR_SIZE), SHADOW_DIR_LAYER_GROWTH);
+    R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR].hasMinMax = true;
     R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_SPOT] = shadow_array_create(GL_TEXTURE_2D_ARRAY, R3D_HINT(R3D_HINT_SHADOW_SPOT_SIZE), SHADOW_SPOT_LAYER_GROWTH);
     R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_OMNI] = shadow_array_create(GL_TEXTURE_CUBE_MAP_ARRAY, R3D_HINT(R3D_HINT_SHADOW_OMNI_SIZE), SHADOW_OMNI_LAYER_GROWTH);
 
@@ -733,6 +765,55 @@ int r3d_light_shadow_map_size(R3D_LightType type)
 GLuint r3d_light_shadow_map(R3D_LightType type)
 {
     return R3D_MOD_LIGHT.shadowArrays[type].texture;
+}
+
+GLuint r3d_light_shadow_minmax_map(void)
+{
+    return R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR].minMaxTexture;
+}
+
+int r3d_light_shadow_minmax_size(void)
+{
+    int size = R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR].size;
+    return (size + R3D_SHADOW_MINMAX_TILE - 1) / R3D_SHADOW_MINMAX_TILE;
+}
+
+uint32_t r3d_light_shadow_layer_count(R3D_LightType type)
+{
+    return R3D_MOD_LIGHT.shadowArrays[type].layerCount;
+}
+
+void r3d_light_bind_shadow_minmax_fbo(int layer)
+{
+    r3d_light_shadow_array_t* arr = &R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR];
+    int size = r3d_light_shadow_minmax_size();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, arr->minMaxFramebuffer);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, arr->minMaxTexture, 0, layer);
+    glViewport(0, 0, size, size);
+}
+
+void r3d_light_bind_shadow_minmax_mid_fbo(void)
+{
+    r3d_light_shadow_array_t* arr = &R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR];
+    int size = (arr->size + 7) / 8;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, arr->minMaxFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, arr->minMaxMidTexture, 0);
+    glViewport(0, 0, size, size);
+}
+
+GLuint r3d_light_shadow_minmax_mid_map(void)
+{
+    return R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR].minMaxMidTexture;
+}
+
+bool r3d_light_shadow_minmax_take_stale(void)
+{
+    r3d_light_shadow_array_t* arr = &R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_DIR];
+    bool stale = arr->minMaxStale;
+    arr->minMaxStale = false;
+    return stale;
 }
 
 r3d_light_shadow_cache_t* r3d_light_shadow_cache(R3D_LightType type, int layer)

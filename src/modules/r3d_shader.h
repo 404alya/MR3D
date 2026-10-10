@@ -296,6 +296,9 @@ typedef enum {
     // Scene miscs
     R3D_SHADER_SAMPLER_BONE_MATRICES        = 16,
 
+    // Min/max depth tiles of the directional shadow map (local patch, see patches.md)
+    R3D_SHADER_SAMPLER_SHADOW_DIR_MINMAX    = 17,
+
     // Buffers
     R3D_SHADER_SAMPLER_BUFFER_SCENE         = 20,
     R3D_SHADER_SAMPLER_BUFFER_ALBEDO        = 21,
@@ -354,6 +357,7 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] =
     [R3D_SHADER_SAMPLER_IBL_PREFILTER]          = GL_TEXTURE_CUBE_MAP_ARRAY,
     [R3D_SHADER_SAMPLER_IBL_BRDF_LUT]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BONE_MATRICES]          = GL_TEXTURE_1D,
+    [R3D_SHADER_SAMPLER_SHADOW_DIR_MINMAX]      = GL_TEXTURE_2D_ARRAY,
     [R3D_SHADER_SAMPLER_BUFFER_SCENE]           = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_ALBEDO]          = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_BUFFER_NORMAL]          = GL_TEXTURE_2D,
@@ -666,6 +670,14 @@ typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uDepthTex;
 } r3d_shader_prepare_pyramid_t;
+
+typedef struct {
+    GLuint id;
+    r3d_shader_uniform_sampler_t uShadowTex;
+    r3d_shader_uniform_sampler_t uSourceTex;
+    r3d_shader_uniform_int_t uLayer;
+    r3d_shader_uniform_int_t uPass;
+} r3d_shader_prepare_shadow_minmax_t;
 
 typedef struct {
     GLuint id;
@@ -1066,6 +1078,7 @@ typedef struct {
     r3d_shader_uniform_sampler_t uShadowDirTex;
     r3d_shader_uniform_sampler_t uShadowSpotTex;
     r3d_shader_uniform_sampler_t uShadowOmniTex;
+    r3d_shader_uniform_sampler_t uShadowDirMinMaxTex;
 } r3d_shader_deferred_vfog_radiance_t;
 
 typedef struct {
@@ -1229,6 +1242,7 @@ extern struct r3d_mod_shader {
         r3d_shader_prepare_blur_down_t blurDown;
         r3d_shader_prepare_blur_up_t blurUp;
         r3d_shader_prepare_pyramid_t pyramid;
+        r3d_shader_prepare_shadow_minmax_t shadowMinMax;
         r3d_shader_prepare_downsample_t downsample;
         r3d_shader_prepare_ssao_t ssao;
         r3d_shader_prepare_ssil_t ssil;
@@ -1309,6 +1323,7 @@ bool r3d_shader_load_prepare_denoiser_sparse(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_blur_down(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_blur_up(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_pyramid(r3d_shader_custom_t* custom);
+bool r3d_shader_load_prepare_shadow_minmax(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_downsample(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssao(r3d_shader_custom_t* custom);
 bool r3d_shader_load_prepare_ssil(r3d_shader_custom_t* custom);
@@ -1382,6 +1397,7 @@ static const struct r3d_shader_loader {
         r3d_shader_loader_func blurDown;
         r3d_shader_loader_func blurUp;
         r3d_shader_loader_func pyramid;
+        r3d_shader_loader_func shadowMinMax;
         r3d_shader_loader_func downsample;
         r3d_shader_loader_func ssao;
         r3d_shader_loader_func ssaoBlur;
@@ -1460,6 +1476,7 @@ static const struct r3d_shader_loader {
         .blurDown = r3d_shader_load_prepare_blur_down,
         .blurUp = r3d_shader_load_prepare_blur_up,
         .pyramid = r3d_shader_load_prepare_pyramid,
+        .shadowMinMax = r3d_shader_load_prepare_shadow_minmax,
         .downsample = r3d_shader_load_prepare_downsample,
         .ssao = r3d_shader_load_prepare_ssao,
         .ssil = r3d_shader_load_prepare_ssil,

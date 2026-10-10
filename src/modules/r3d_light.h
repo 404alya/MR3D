@@ -88,6 +88,13 @@ typedef struct {
     uint32_t    layerCount;     // total number of allocated layers (GL side)
     int         size;           // shadow map resolution
     int         growth;         // number of layers added per expand
+    // Min/max depth per R3D_SHADOW_MINMAX_TILE^2 texels, one layer per shadow layer.
+    // Only for directional lights (local patch, see patches.md).
+    bool        hasMinMax;
+    bool        minMaxStale;    // reallocated: every layer must be reduced again
+    GLuint      minMaxFramebuffer;
+    GLuint      minMaxTexture;  // GL_TEXTURE_2D_ARRAY, GL_RG32F
+    GLuint      minMaxMidTexture;   // GL_TEXTURE_2D, GL_RG32F: 8x8 texel step of the reduction
 } r3d_light_shadow_array_t;
 
 // ========================================
@@ -142,6 +149,19 @@ int r3d_light_shadow_map_size(R3D_LightType type);
 
 /* Get a shadow map array texture ID */
 GLuint r3d_light_shadow_map(R3D_LightType type);
+
+/*
+ * Min/max depth map of the directional shadow layers (local patch, see patches.md).
+ * Tiles are R3D_SHADOW_MINMAX_TILE texels wide (must match shadow_minmax.frag).
+ */
+#define R3D_SHADOW_MINMAX_TILE 16
+GLuint r3d_light_shadow_minmax_map(void);
+int r3d_light_shadow_minmax_size(void);
+uint32_t r3d_light_shadow_layer_count(R3D_LightType type);
+void r3d_light_bind_shadow_minmax_fbo(int layer);
+void r3d_light_bind_shadow_minmax_mid_fbo(void);
+GLuint r3d_light_shadow_minmax_mid_map(void);
+bool r3d_light_shadow_minmax_take_stale(void);
 
 /**/
 r3d_light_shadow_cache_t* r3d_light_shadow_cache(R3D_LightType type, int layer);

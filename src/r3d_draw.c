@@ -73,6 +73,7 @@ static void raster_forward(const r3d_render_call_t* call);
 static void raster_unlit(const r3d_render_call_t* call, bool opaque);
 
 static void pass_scene_shadows(void);
+static void pass_scene_shadow_minmax(void);
 static void pass_scene_probes(void);
 static void pass_scene_geometry(void);
 static void pass_scene_decals(void);
@@ -159,6 +160,8 @@ void R3D_End(void)
     {
         pass_scene_shadows();
     }
+
+    pass_scene_shadow_minmax();
 
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
@@ -1646,6 +1649,69 @@ void pass_scene_shadows(void)
     #undef COND
 }
 
+// Local patch (see patches.md): rebuilds the min/max depth tiles of the directional
+// shadow layers rendered this frame (or all of them after a reallocation). The
+// volumetric fog uses them to skip the PCF taps of fully lit / fully shadowed steps.
+void pass_scene_shadow_minmax(void)
+{
+    // Only the volumetric fog reads the tiles: while it's off, just remember that
+    // every layer has to be rebuilt once it comes back on
+    static bool pendingAll = false;
+    bool all = r3d_light_shadow_minmax_take_stale() || pendingAll;
+    uint32_t layerCount = r3d_light_shadow_layer_count(R3D_LIGHT_DIR);
+    if (r3d_light_shadow_minmax_map() == 0 || layerCount == 0) return;
+
+    bool any = all;
+    R3D_LIGHT_FOR_EACH_SHADOW_JOB(job) {
+        if (job->type == R3D_LIGHT_DIR) any = true;
+    }
+    if (!any) return;
+
+    pendingAll = !R3D.environment.volumetricFog.enabled;
+    if (pendingAll) return;
+
+    r3d_driver_disable(GL_STENCIL_TEST);
+    r3d_driver_disable(GL_DEPTH_TEST);
+    r3d_driver_disable(GL_CULL_FACE);
+    r3d_driver_disable(GL_BLEND);
+    r3d_driver_disable(GL_SCISSOR_TEST);
+
+    R3D_SHADER_USE(prepare.shadowMinMax);
+
+    // Read raw depth: the shadow array has compare mode on, which a plain sampler2DArray
+    // must not see (undefined results), so switch it off for this pass only
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
+    glActiveTexture(GL_TEXTURE0 + R3D_SHADER_SAMPLER_SHADOW_DIR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+
+    for (int layer = 0; layer < (int)layerCount; layer++)
+    {
+        bool rendered = all;
+        R3D_LIGHT_FOR_EACH_SHADOW_JOB(job) {
+            if (job->type == R3D_LIGHT_DIR && job->shadowLayer == layer) rendered = true;
+        }
+        if (!rendered) continue;
+
+        R3D_SHADER_BIND_SAMPLER(prepare.shadowMinMax, uSourceTex, 0); //< No feedback loop with the mid target
+        r3d_light_bind_shadow_minmax_mid_fbo();
+        R3D_SHADER_SET_INT(prepare.shadowMinMax, uPass, 0);
+        R3D_SHADER_SET_INT(prepare.shadowMinMax, uLayer, layer);
+        R3D_RENDER_SCREEN();
+
+        r3d_light_bind_shadow_minmax_fbo(layer);
+        R3D_SHADER_SET_INT(prepare.shadowMinMax, uPass, 1);
+        R3D_SHADER_BIND_SAMPLER(prepare.shadowMinMax, uSourceTex, r3d_light_shadow_minmax_mid_map());
+        R3D_RENDER_SCREEN();
+    }
+
+    // r3d_shader_bind_sampler() resets the active unit, so select the shadow map again
+    glActiveTexture(GL_TEXTURE0 + R3D_SHADER_SAMPLER_SHADOW_DIR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glActiveTexture(GL_TEXTURE0);
+
+    r3d_target_invalidate_cache(); //< We bound our own framebuffer
+}
+
 void pass_scene_probes(void)
 {
     #define RASTER_PROBE(opaque)                                    \
@@ -2270,6 +2336,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
 
     R3D_SHADER_USE(deferred.vfogRadiance);
     R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
+    R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uShadowDirMinMaxTex, r3d_light_shadow_minmax_map());
 
     R3D_LIGHT_FOR_EACH_VISIBLE(light)
     {

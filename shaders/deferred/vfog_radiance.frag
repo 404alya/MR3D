@@ -44,6 +44,8 @@ uniform sampler2DArrayShadow uShadowDirTex;
 uniform sampler2DArrayShadow uShadowSpotTex;
 uniform samplerCubeArrayShadow uShadowOmniTex;
 
+uniform sampler2DArray uShadowDirMinMaxTex;     // RG = min/max depth per 16x16 texels (local patch)
+
 // ================================
 // Helper Includes
 // ================================
@@ -62,6 +64,63 @@ float PhaseFunction_Schlick(vec3 w0, vec3 w1)
     float nom = 1.0 - uVFog.anisotropy * uVFog.anisotropy;
     float denom = 4.0 * M_PI * (1.0 + uVFog.anisotropy * cosTheta) * (1.0 + uVFog.anisotropy * cosTheta);
     return nom / denom;
+}
+
+// L_SampleShadowDir (NoL = 1) with an exact shortcut (local patch, see patches.md):
+// when the reference depth is in front of (or behind) every texel the 8 PCF taps can
+// touch, each tap returns exactly 1 (or 0), so the taps are skipped. The texels come
+// from the min/max depth tiles of uShadowDirMinMaxTex, 2x2 tiles cover the footprint.
+float VFog_SampleShadowDir(vec3 Pws, float Zvs, mat2 diskRot)
+{
+    vec4 Pls = uLight.viewProj * vec4(Pws, 1.0);
+    vec3 projCoords = Pls.xyz / Pls.w * 0.5 + 0.5;
+    float bias = uLight.shadowDepthBias + uLight.shadowSlopeBias * (1.0 - 1.0);
+    float compareDepth = projCoords.z - bias;
+
+    // Footprint in texels: largest Vogel offset (< 1.0 * softness) plus the bilinear
+    // neighbour, with margin. Clamped like CLAMP_TO_EDGE clamps the taps.
+    const int TILE_SIZE = 16;   // must match R3D_SHADOW_MINMAX_TILE
+    float mapSize = float(textureSize(uShadowDirTex, 0).x);
+    float radius = uLight.shadowSoftness * mapSize + 2.0;
+    vec2 center = projCoords.xy * mapSize - 0.5;
+    ivec2 last = ivec2(textureSize(uShadowDirTex, 0).xy) - 1;
+    ivec2 t0 = clamp(ivec2(floor(center - radius)), ivec2(0), last) / TILE_SIZE;
+    ivec2 t1 = clamp(ivec2(floor(center + radius)) + 1, ivec2(0), last) / TILE_SIZE;
+
+    vec2 a = texelFetch(uShadowDirMinMaxTex, ivec3(t0.x, t0.y, uLight.shadowLayer), 0).rg;
+    vec2 b = texelFetch(uShadowDirMinMaxTex, ivec3(t1.x, t0.y, uLight.shadowLayer), 0).rg;
+    vec2 c = texelFetch(uShadowDirMinMaxTex, ivec3(t0.x, t1.y, uLight.shadowLayer), 0).rg;
+    vec2 d = texelFetch(uShadowDirMinMaxTex, ivec3(t1.x, t1.y, uLight.shadowLayer), 0).rg;
+    float dMin = min(min(a.x, b.x), min(c.x, d.x));
+    float dMax = max(max(a.y, b.y), max(c.y, d.y));
+
+    // The hardware compares clamp(ref, 0, 1) <= stored; keep 2 units of the 16-bit
+    // depth format as margin so rounding of the reference can't flip a tap
+    const float EPS = 2.0 / 65535.0;
+    float ref = clamp(compareDepth, 0.0, 1.0);
+
+    // 2x2 tiles only cover footprints narrower than a tile (softness up to ~5 texels)
+    bool covered = all(lessThanEqual(t1 - t0, ivec2(1)));
+
+    float shadow;
+    if (covered && ref <= dMin - EPS) shadow = 1.0;
+    else if (covered && ref > dMax + EPS) shadow = 0.0;
+    else
+    {
+        shadow = 0.0;
+        for (int i = 0; i < SHADOW_SAMPLES; ++i)
+        {
+            vec2 offset = diskRot * VOGEL_DISK[i] * uLight.shadowSoftness;
+            shadow += texture(uShadowDirTex, vec4(projCoords.xy + offset, uLight.shadowLayer, compareDepth));
+        }
+        shadow /= float(SHADOW_SAMPLES);
+    }
+
+    vec3 distToBorder = min(projCoords, 1.0 - projCoords);
+    float edgeFade = smoothstep(0.0, 0.05, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
+    float distFade = smoothstep(uLight.range, uLight.range * 0.75, Zvs);
+
+    return mix(1.0, shadow, edgeFade * distFade * uLight.shadowOpacity);
 }
 
 // Computes the march range [tEnter, tExit] along rayDir (from rayOrigin),
@@ -166,7 +225,7 @@ void main()
         {
             switch (uLight.type)
             {
-            case LIGHT_DIR:  visibility *= L_SampleShadowDir(uLight, marchPos, depth, 1.0, diskRot); break;
+            case LIGHT_DIR:  visibility *= VFog_SampleShadowDir(marchPos, depth, diskRot); break;
             case LIGHT_SPOT: visibility *= L_SampleShadowSpot(uLight, marchPos, 1.0, diskRot); break;
             case LIGHT_OMNI: visibility *= L_SampleShadowOmni(uLight, marchPos, 1.0, diskRot); break;
             }
