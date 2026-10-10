@@ -117,8 +117,9 @@ bool r3d_light_init(void);
 /* Deinitialize module (called once during R3D_Close) */
 void r3d_light_quit(void);
 
-/**/
-void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow);
+/* fixedViewProj: directional lights only, caller-fitted shadow matrix (local patch, see
+ * patches.md), NULL = R3D's camera-fitted map */
+void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow, const Matrix* fixedViewProj);
 
 /**/
 r3d_light_data_t* r3d_light_get(int lightIndex);

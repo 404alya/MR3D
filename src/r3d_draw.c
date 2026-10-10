@@ -511,12 +511,17 @@ void R3D_EndCluster(void)
 
 void R3D_PushLight(R3D_Light light)
 {
-    r3d_light_push(&light, NULL, false);
+    r3d_light_push(&light, NULL, false, NULL);
 }
 
 void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShadow)
 {
-    r3d_light_push(&light, &map, updateShadow);
+    r3d_light_push(&light, &map, updateShadow, NULL);
+}
+
+void R3D_PushLightFixedShadow(R3D_Light light, R3D_ShadowMap map, Matrix lightViewProj, bool updateShadow)
+{
+    r3d_light_push(&light, &map, updateShadow, &lightViewProj);
 }
 
 void R3D_PushProbe(R3D_Probe probe, bool updateProbe)

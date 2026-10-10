@@ -155,6 +155,22 @@ R3DAPI void R3D_PushLight(R3D_Light light);
 R3DAPI void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShadow);
 
 /**
+ * @brief Like R3D_PushLightEx() for a directional light, but the caller fits the shadow map.
+ *
+ * Local monolith patch (see patches.md). R3D normally fits a directional shadow map to
+ * the camera frustum, so its coverage moves whenever the camera moves or turns. Here
+ * the map is rendered with lightViewProj instead (an orthographic light-space matrix,
+ * e.g. a world-fixed tile), and sampled with the matrix it was last rendered with, so
+ * a static scene can render it once and only sample it afterwards.
+ *
+ * The map is rendered when updateShadow is true or when it has never been rendered;
+ * otherwise lightViewProj is ignored. Shadows fade by distance from the eye over
+ * 75..100% of light.range, as usual, and over the outer 1% of the map.
+ * For other light types this is R3D_PushLightEx() (lightViewProj ignored).
+ */
+R3DAPI void R3D_PushLightFixedShadow(R3D_Light light, R3D_ShadowMap map, Matrix lightViewProj, bool updateShadow);
+
+/**
  * @brief Queues a probe to be rendered for the current frame.
  *
  * The probe is submitted for rendering during R3D_End(), and must be pushed

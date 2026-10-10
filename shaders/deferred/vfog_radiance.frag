@@ -73,7 +73,8 @@ float PhaseFunction_Schlick(vec3 w0, vec3 w1)
 // fadeDist replaces L_SampleShadowDir's view depth (local patch 4): the distance from
 // the eye to the surface behind the march, so the fade doesn't change when the camera
 // only turns. Within that distance (< range) every step on screen lies well inside the
-// camera-fitted map, so edgeFade is 1 there and doesn't depend on the camera either.
+// camera-fitted map, and inside monolith's static tiles (patch 7) as well, so edgeFade
+// is 1 there and doesn't depend on the camera either.
 float VFog_SampleShadowDir(vec3 Pws, float fadeDist, mat2 diskRot)
 {
     vec4 Pls = uLight.viewProj * vec4(Pws, 1.0);
