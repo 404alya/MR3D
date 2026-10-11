@@ -1137,11 +1137,14 @@ typedef struct {
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSceneTex;
+    r3d_shader_uniform_sampler_t uBloomTex;     //< monolith patch 10: bloom applied here
+    r3d_shader_uniform_int_t uBloomFused;
 } r3d_shader_post_output_t;
 
 typedef struct {
     GLuint id;
     r3d_shader_uniform_sampler_t uSceneTex;
+    r3d_shader_uniform_sampler_t uDepthTex;     //< monolith patch 10: FXAA writes the final target
 } r3d_shader_post_fxaa_t;
 
 typedef struct {

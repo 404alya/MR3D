@@ -1659,6 +1659,8 @@ bool r3d_shader_load_post_output(r3d_shader_custom_t* custom)
 
     USE_SHADER(output);
     SET_SAMPLER(output, uSceneTex, R3D_SHADER_SAMPLER_BUFFER_SCENE);
+    SET_SAMPLER(output, uBloomTex, R3D_SHADER_SAMPLER_BUFFER_BLOOM);
+    GET_LOCATION(output, uBloomFused);
 
     return true;
 }
@@ -1686,6 +1688,7 @@ static bool load_post_fxaa(r3d_shader_custom_t* custom, int index)
 
     USE_SHADER(fxaa);
     SET_SAMPLER(fxaa, uSceneTex, R3D_SHADER_SAMPLER_BUFFER_SCENE);
+    SET_SAMPLER(fxaa, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
 
     return true;
 }
