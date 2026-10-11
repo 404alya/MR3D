@@ -1447,6 +1447,13 @@ bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t* custom)
     SET_SAMPLER(ambient, uPrefilterTex, R3D_SHADER_SAMPLER_IBL_PREFILTER);
     SET_SAMPLER(ambient, uBrdfLutTex, R3D_SHADER_SAMPLER_IBL_BRDF_LUT);
 
+    SET_SAMPLER(ambient, uWorldAoTex, R3D_SHADER_SAMPLER_WORLD_AO);
+    GET_LOCATION(ambient, uWorldAoEnabled);
+    GET_LOCATION(ambient, uWorldAoMin);
+    GET_LOCATION(ambient, uWorldAoInvExtent);
+    GET_LOCATION(ambient, uWorldAoDecode);
+    GET_LOCATION(ambient, uWorldAoIntensity);
+
     return true;
 }
 

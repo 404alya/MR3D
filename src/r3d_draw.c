@@ -557,6 +557,56 @@ void R3D_PushLightFixedShadow(R3D_Light light, R3D_ShadowMap map, Matrix lightVi
 
 static float fogSunVolBakeMs;   //< local patch, see pass_scene_fog_sunvol()
 
+// Local patch 11: baked world-space occlusion volume, see R3D_SetWorldOcclusion()
+static struct {
+    GLuint texture;
+    Vector3 min, invExtent;
+    Vector2 decode;         //< distance = value * x + y (value in [0, 1])
+    float intensity;
+} worldAo;
+
+void R3D_SetWorldOcclusion(const unsigned char *distance, int w, int h, int d, Vector3 min, float voxelSize,
+                           float minDistance, float maxDistance, float intensity)
+{
+    if (!distance || w <= 0 || h <= 0 || d <= 0 || voxelSize <= 0.0f || maxDistance <= minDistance)
+    {
+        R3D_TRACELOG(LOG_WARNING, "R3D_SetWorldOcclusion: invalid volume");
+        R3D_ClearWorldOcclusion();
+        return;
+    }
+
+    if (worldAo.texture == 0) glGenTextures(1, &worldAo.texture);
+
+    glBindTexture(GL_TEXTURE_3D, worldAo.texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    r3d_driver_clear_errors();
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, w, h, d, 0, GL_RED, GL_UNSIGNED_BYTE, distance);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (r3d_driver_check_error("World occlusion -> texture upload"))
+    {
+        glBindTexture(GL_TEXTURE_3D, 0);
+        R3D_ClearWorldOcclusion();
+        return;
+    }
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_3D, 0);
+
+    worldAo.min = min;
+    worldAo.invExtent = (Vector3){ 1.0f / (voxelSize * w), 1.0f / (voxelSize * h), 1.0f / (voxelSize * d) };
+    worldAo.decode = (Vector2){ maxDistance - minDistance, minDistance };
+    worldAo.intensity = intensity;
+}
+
+void R3D_ClearWorldOcclusion(void)
+{
+    if (worldAo.texture != 0) glDeleteTextures(1, &worldAo.texture);
+    memset(&worldAo, 0, sizeof(worldAo));
+}
+
 void R3D_BakeFogSunVisibility(R3D_ShadowMap map, Matrix lightViewProj, BoundingBox region, float voxelSize, int subsamples)
 {
     r3d_light_request_fog_sunvol(&map, lightViewProj, region, voxelSize, subsamples);
@@ -2620,6 +2670,17 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
     R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsilTex, r3d_target_get_or_null(ssilSource));
     R3D_SHADER_BIND_SAMPLER(deferred.ambient, uSsgiTex, r3d_target_get_or_null(ssgiSource));
     R3D_SHADER_BIND_SAMPLER(deferred.ambient, uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
+
+    // Local patch 11: baked world occlusion
+    R3D_SHADER_SET_INT(deferred.ambient, uWorldAoEnabled, worldAo.texture != 0 ? 1 : 0);
+    if (worldAo.texture != 0)
+    {
+        R3D_SHADER_BIND_SAMPLER(deferred.ambient, uWorldAoTex, worldAo.texture);
+        R3D_SHADER_SET_VEC3(deferred.ambient, uWorldAoMin, worldAo.min);
+        R3D_SHADER_SET_VEC3(deferred.ambient, uWorldAoInvExtent, worldAo.invExtent);
+        R3D_SHADER_SET_VEC2(deferred.ambient, uWorldAoDecode, worldAo.decode);
+        R3D_SHADER_SET_FLOAT(deferred.ambient, uWorldAoIntensity, worldAo.intensity);
+    }
 
     R3D_RENDER_SCREEN();
 }
