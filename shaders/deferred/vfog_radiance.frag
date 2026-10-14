@@ -248,7 +248,9 @@ void main()
     // VFog_SampleShadowDir fades the shadow out by the distance to the surface behind the
     // march (constant along the ray) and weights it by exactly 0 at fragDist >= range,
     // e.g. on sky pixels. Skip its taps there: same result, no wasted PCF lookups.
-    if (uLight.type == LIGHT_DIR && fragDist >= uLight.range) hasShadow = false;
+    // With a density fade (local patch 14) the shadow fades by each step's own distance
+    // from the eye instead, so the per-step branch below decides.
+    if (uLight.type == LIGHT_DIR && fragDist >= uLight.range && !fadeOn) hasShadow = false;
 
     // Precompute inverses used inside the loop
     float invRange = 1.0 / max(uLight.range, 1e-4);
@@ -265,10 +267,16 @@ void main()
         // With a density fade (local patch 13) the per-step factors vary: plain loop.
         if (fadeOn)
         {
+            // Shadow fade by the step's distance from the eye (local patch 14), not by
+            // fragDist: fragDist is constant along the ray, so all fog in front of a surface
+            // past 0.75 range went fully sunlit at once, a hard line across the haze where
+            // the ground crosses that distance. Steps closer than range lie inside the shadow
+            // map's fade-free area (static tiles and camera fit alike), so edgeFade stays 1.
             for (float l = 0; l < rayDist; l += uVFog.stepSize)
             {
-                float visibility = hasShadow ? VFog_SunVisibility(marchPos, fragDist, diskRot) : 1.0;
-                float fade = VFog_DensityFade(tStart + l);
+                float t = tStart + l;
+                float visibility = (hasShadow && t < uLight.range) ? VFog_SunVisibility(marchPos, t, diskRot) : 1.0;
+                float fade = VFog_DensityFade(t);
 
                 transmittance *= exp(-sigmaT * uVFog.stepSize * fade);
                 radiance += LiDir * (visibility * fade) * transmittance * uVFog.stepSize;
