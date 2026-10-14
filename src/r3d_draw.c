@@ -1219,6 +1219,7 @@ void upload_fx_block(void)
         block.uVFog.enabled           = env->volumetricFog.enabled;
         block.uVFog.fadeStart         = env->volumetricFog.fadeStart;   // local patch 13
         block.uVFog.fadeEnd           = env->volumetricFog.fadeEnd;
+        block.uVFog.fadeNear          = env->volumetricFog.fadeNear;    // local patch 15
     }
 
     if (env->dof.mode != R3D_DOF_DISABLED)

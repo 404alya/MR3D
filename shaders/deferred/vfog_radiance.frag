@@ -152,12 +152,24 @@ float VFog_SunVisibility(vec3 Pws, float fadeDist, mat2 diskRot)
 }
 
 // Distance fade of the fog density (local patch 13, see patches.md): 1 up to
-// uVFog.fadeStart from the eye, smoothstep down to 0 at uVFog.fadeEnd. Only called when
-// uVFog.fadeEnd > 0; without a fade the march below runs the unpatched arithmetic.
+// uVFog.fadeStart from the eye, smoothstep down to 0 at uVFog.fadeEnd. Local patch 15:
+// with uVFog.fadeNear > 0 it also fades in, smoothstep from 0 at the eye to 1 at fadeNear,
+// so the fog around the eye (sunlit or not) doesn't veil the whole view. Only called when
+// a fade is set; without one the march below runs the unpatched arithmetic.
 float VFog_DensityFade(float t)
 {
-    float u = clamp((t - uVFog.fadeStart) / max(uVFog.fadeEnd - uVFog.fadeStart, 1e-3), 0.0, 1.0);
-    return 1.0 - u * u * (3.0 - 2.0 * u);
+    float f = 1.0;
+    if (uVFog.fadeEnd > 0.0)
+    {
+        float u = clamp((t - uVFog.fadeStart) / max(uVFog.fadeEnd - uVFog.fadeStart, 1e-3), 0.0, 1.0);
+        f = 1.0 - u * u * (3.0 - 2.0 * u);
+    }
+    if (uVFog.fadeNear > 0.0)
+    {
+        float v = clamp(t / uVFog.fadeNear, 0.0, 1.0);
+        f *= v * v * (3.0 - 2.0 * v);
+    }
+    return f;
 }
 
 // Computes the march range [tEnter, tExit] along rayDir (from rayOrigin),
@@ -232,9 +244,10 @@ void main()
 
     // Density fade (local patch 13): t = distance of the march position from the eye.
     // Past fadeEnd the density is 0, so those steps add nothing: stop the march there.
-    bool fadeOn = uVFog.fadeEnd > 0.0;
+    // A near fade-in alone (local patch 15) takes the same per-step path.
+    bool fadeOn = uVFog.fadeEnd > 0.0 || uVFog.fadeNear > 0.0;
     float tStart = tEnter + uVFog.stepSize * jitter;
-    if (fadeOn) rayDist = min(rayDist, uVFog.fadeEnd - tStart);
+    if (uVFog.fadeEnd > 0.0) rayDist = min(rayDist, uVFog.fadeEnd - tStart);
 
     // Extinction coefficient and per-step transmittance factor (constant along the ray)
     float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
