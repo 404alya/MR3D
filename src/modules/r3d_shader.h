@@ -613,6 +613,8 @@ typedef struct {
     alignas(4)  float   shadowFar;
     alignas(4)  int32_t shadowLayer;
     alignas(4)  int32_t type;
+    alignas(16) Vector3 clipMin;    // local patch 16
+    alignas(16) Vector3 clipMax;
 } r3d_shader_block_light_t;
 
 typedef struct {

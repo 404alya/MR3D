@@ -200,6 +200,19 @@ void VFog_GetMarchRange(vec3 rayOrigin, vec3 rayDir, float maxDist, out float tE
 
     tEnter = max(tCenter - halfChord, 0.0);
     tExit = min(tCenter + halfChord, maxDist);
+
+    // Clip box (local patch 16): march only where the ray is inside it. Lights without one
+    // have +-1e30 bounds; the slab test is skipped for them, so their march is unchanged.
+    if (uLight.clipMin.x > -1e29)
+    {
+        vec3 invDir = 1.0 / rayDir;   // +-inf on axis-parallel rays: the slab test still holds
+        vec3 t0 = (uLight.clipMin - rayOrigin) * invDir;
+        vec3 t1 = (uLight.clipMax - rayOrigin) * invDir;
+        vec3 tMin = min(t0, t1), tMax = max(t0, t1);
+        tEnter = max(tEnter, max(max(tMin.x, tMin.y), tMin.z));
+        tExit = min(tExit, min(min(tMax.x, tMax.y), tMax.z));
+        if (tExit <= tEnter) { tEnter = 0.0; tExit = 0.0; }
+    }
 }
 
 // ================================
