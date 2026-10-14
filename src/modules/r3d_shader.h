@@ -557,6 +557,9 @@ typedef struct {
         alignas(4) float maxDistance;
         alignas(4) float stepSize;
         alignas(4) int32_t enabled;
+        alignas(4) float fadeStart;     // local patch 13
+        alignas(4) float fadeEnd;
+        uint8_t _pad[8];                // std140: the struct is padded to 16 bytes
     } uVFog;
 
     struct r3d_shader_block_fx_dof {

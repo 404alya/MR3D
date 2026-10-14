@@ -151,6 +151,15 @@ float VFog_SunVisibility(vec3 Pws, float fadeDist, mat2 diskRot)
     return VFog_SampleShadowDir(Pws, fadeDist, diskRot);
 }
 
+// Distance fade of the fog density (local patch 13, see patches.md): 1 up to
+// uVFog.fadeStart from the eye, smoothstep down to 0 at uVFog.fadeEnd. Only called when
+// uVFog.fadeEnd > 0; without a fade the march below runs the unpatched arithmetic.
+float VFog_DensityFade(float t)
+{
+    float u = clamp((t - uVFog.fadeStart) / max(uVFog.fadeEnd - uVFog.fadeStart, 1e-3), 0.0, 1.0);
+    return 1.0 - u * u * (3.0 - 2.0 * u);
+}
+
 // Computes the march range [tEnter, tExit] along rayDir (from rayOrigin),
 // clamped to uVFog.maxDistance and to the light's range sphere when applicable.
 // tEnter/tExit are both 0.0 when the ray never enters the light's range
@@ -221,6 +230,12 @@ void main()
     vec3 radiance = vec3(0.0);
     float transmittance = 1.0;
 
+    // Density fade (local patch 13): t = distance of the march position from the eye.
+    // Past fadeEnd the density is 0, so those steps add nothing: stop the march there.
+    bool fadeOn = uVFog.fadeEnd > 0.0;
+    float tStart = tEnter + uVFog.stepSize * jitter;
+    if (fadeOn) rayDist = min(rayDist, uVFog.fadeEnd - tStart);
+
     // Extinction coefficient and per-step transmittance factor (constant along the ray)
     float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
     float transmittanceStep = exp(-sigmaT * uVFog.stepSize);
@@ -247,10 +262,25 @@ void main()
         float phase = PhaseFunction_Schlick(-uLight.direction, fragToCameraNorm);
         vec3 LiDir = uVFog.scatteringDensity * uVFog.scatteringColor.rgb * phase * lightColor;
 
+        // With a density fade (local patch 13) the per-step factors vary: plain loop.
+        if (fadeOn)
+        {
+            for (float l = 0; l < rayDist; l += uVFog.stepSize)
+            {
+                float visibility = hasShadow ? VFog_SunVisibility(marchPos, fragDist, diskRot) : 1.0;
+                float fade = VFog_DensityFade(tStart + l);
+
+                transmittance *= exp(-sigmaT * uVFog.stepSize * fade);
+                radiance += LiDir * (visibility * fade) * transmittance * uVFog.stepSize;
+
+                marchPos += deltaStep;
+            }
+            rayDist = 0.0;
+        }
         // Unshadowed rays (sky, surfaces >= range away): every step adds LiDir times the
         // transmittance so far, a geometric series with a closed form. n = the loop's
         // step count (equal up to float rounding of the accumulated l).
-        if (!hasShadow)
+        else if (!hasShadow)
         {
             float n = ceil(rayDist / uVFog.stepSize);
             float series = (transmittanceStep < 0.99999)
@@ -313,7 +343,13 @@ void main()
         vec3 Li = uVFog.scatteringDensity * uVFog.scatteringColor.rgb * phase * lightColor * visibility;
 
         // Accumulate transmittance then integrate radiance (order matters)
-        transmittance *= transmittanceStep;
+        if (fadeOn)
+        {
+            float fade = VFog_DensityFade(tStart + l);
+            Li *= fade;
+            transmittance *= exp(-sigmaT * uVFog.stepSize * fade);
+        }
+        else transmittance *= transmittanceStep;
         radiance += Li * transmittance * uVFog.stepSize;
 
         marchPos += deltaStep;

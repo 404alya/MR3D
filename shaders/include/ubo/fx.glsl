@@ -93,6 +93,8 @@ struct FX_VFog {
     float maxDistance;
     float stepSize;
     bool enabled;
+    float fadeStart;    // local patch 13: density fades out by distance from the eye
+    float fadeEnd;      // <= 0: no fade
 };
 
 struct FX_Dof {
