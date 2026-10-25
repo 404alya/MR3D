@@ -2307,7 +2307,9 @@ void pass_prepare_pyramid(int maxLevel)
 
     for (int iDst = 1; iDst <= maxLevel; iDst++)
     {
-        R3D_TARGET_BIND_CLEAR(iDst, true, R3D_TARGET_DEPTH, R3D_TARGET_SELECTOR);
+        // Local patch 20: no clear, the full-screen draw below writes every pixel of both
+        // attachments and the depth (depth test ALWAYS, no blend, no discard)
+        R3D_TARGET_BIND_LOAD(iDst, true, R3D_TARGET_DEPTH, R3D_TARGET_SELECTOR);
         R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, iDst - 1));
         R3D_RENDER_SCREEN();
     }
@@ -2727,7 +2729,10 @@ void pass_deferred_fog(r3d_target_t sceneTarget)
     r3d_driver_enable(GL_BLEND);
     r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
+    // Local patch 20: bind the scene with the depth attachment, the FBO the passes before and
+    // after use, to save two framebuffer switches; the depth test is off here, so the
+    // attached depth buffer is neither tested nor written
+    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);
     R3D_SHADER_USE(deferred.fog);
 
     R3D_SHADER_BIND_SAMPLER(deferred.fog, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
@@ -2745,7 +2750,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     r3d_driver_enable(GL_BLEND);
     r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_ONE);
 
-    R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
+    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);   // with depth: see pass_deferred_fog (local patch 20)
 
     PROF_BEGIN(R3D_PROFILER_VFOG_TRANSMITTANCE);
     R3D_SHADER_USE(deferred.vfogTransmittance);
@@ -2822,7 +2827,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     /* --- Compose radiance to the scene --- */
 
     PROF_BEGIN(R3D_PROFILER_VFOG_COMPOSE);
-    R3D_TARGET_BIND_LOAD(0, false, sceneTarget);
+    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);   // with depth: see pass_deferred_fog (local patch 20)
     R3D_SHADER_USE(deferred.vfogCompose);
 
     r3d_driver_enable(GL_BLEND);
