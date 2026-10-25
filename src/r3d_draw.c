@@ -1614,7 +1614,17 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
 
     /* --- Send matrices --- */
 
-    Matrix matNormal = r3d_matrix_normal(&group->transform);
+    // Local patch 21: the normal matrix depends on the transform alone, so it is recomputed
+    // only when the transform changes (instanced map geometry: the identity for every draw,
+    // and each pre-passed draw comes twice per frame)
+    static Matrix normalFor, matNormal;
+    static bool normalKnown = false;
+    if (!normalKnown || memcmp(&normalFor, &group->transform, sizeof(Matrix)) != 0)
+    {
+        matNormal = r3d_matrix_normal(&group->transform);
+        normalFor = group->transform;
+        normalKnown = true;
+    }
 
     R3D_SHADER__SET_MAT4_IMPL(program, uMatModel, group->transform);
     R3D_SHADER__SET_MAT4_IMPL(program, uMatNormal, matNormal);
@@ -1665,8 +1675,20 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
     /* --- Applying material parameters that are independent of shaders --- */
 
     r3d_driver_set_cull_mode(material->cullMode);
-    r3d_driver_set_depth_state(material->depth);
-    r3d_driver_set_stencil_state(material->stencil);
+
+    if (mode == GEOMETRY_RASTER_EQUAL)
+    {
+        // Local patch 21: the EQUAL pass overrides the material's depth function and its
+        // whole stencil function and operations below; setting them first only toggled
+        // the GL state back and forth on every draw (2 glDepthFunc + 2 glStencilFunc)
+        r3d_driver_set_depth_range(material->depth.rangeNear, material->depth.rangeFar);
+        r3d_driver_set_depth_offset(material->depth.offsetUnits, material->depth.offsetFactor);
+    }
+    else
+    {
+        r3d_driver_set_depth_state(material->depth);
+        r3d_driver_set_stencil_state(material->stencil);
+    }
 
     /* --- Depth pre-pass handling (monolith patch) --- */
 
