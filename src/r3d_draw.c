@@ -2059,25 +2059,25 @@ void pass_scene_shadows(void)
 }
 
 // Local patch (see patches.md): rebuilds the min/max depth tiles of the directional
-// shadow layers rendered this frame (or all of them after a reallocation). The
-// volumetric fog uses them to skip the PCF taps of fully lit / fully shadowed steps.
+// shadow layers rendered this frame (or all of them after a reallocation). BOTH readers
+// use them: the sun in deferred/ambient.frag and the volumetric fog march in
+// deferred/vfog_radiance.frag (through L_SampleShadowDir in include/wrap/light.glsl), which
+// skip the PCF taps of fully lit / fully shadowed steps. So the tiles are rebuilt whenever
+// a directional layer was rendered (once per map load for the static tiles), whatever the
+// fog setting. (local patch 40: before it the rebuild was gated on volumetricFog.enabled
+// and the sun read stale tiles with the fog off)
 void pass_scene_shadow_minmax(void)
 {
-    // Only the volumetric fog reads the tiles: while it's off, just remember that
-    // every layer has to be rebuilt once it comes back on
-    static bool pendingAll = false;
-    bool all = r3d_light_shadow_minmax_take_stale() || pendingAll;
+    // Nothing is gated on the fog here: the sun's ambient pass reads the tiles too
     uint32_t layerCount = r3d_light_shadow_layer_count(R3D_LIGHT_DIR);
     if (r3d_light_shadow_minmax_map() == 0 || layerCount == 0) return;
+    bool all = r3d_light_shadow_minmax_take_stale();   // taken only when it is used: the flag survives the early return
 
     bool any = all;
     R3D_LIGHT_FOR_EACH_SHADOW_JOB(job) {
         if (job->type == R3D_LIGHT_DIR) any = true;
     }
     if (!any) return;
-
-    pendingAll = !R3D.environment.volumetricFog.enabled;
-    if (pendingAll) return;
 
     r3d_driver_disable(GL_STENCIL_TEST);
     r3d_driver_disable(GL_DEPTH_TEST);
