@@ -64,6 +64,13 @@ uniform vec3 uWorldAoInvExtent;     //< 1 / volume size
 uniform vec2 uWorldAoDecode;        //< distance (m) = value * x + y
 uniform float uWorldAoIntensity;
 
+// Local patch 52: baked sky visibility (R3D_SetSkyVisibility)
+uniform sampler3D uSkyVisTex;       //< how much sky a voxel sees, 0 (none) to 1 (open sky)
+uniform bool uSkyVisEnabled;
+uniform vec3 uSkyVisMin;            //< volume corner (world)
+uniform vec3 uSkyVisInvExtent;      //< 1 / volume size
+uniform vec3 uSkyVisParams;         //< offset along the normal (m: one voxel), floor, 1 / full
+
 // Local patch 25: the sun (the first visible directional light, in uLight) is lit here, not
 // in the lights pass, which saves its G-buffer read and its blend into both targets
 uniform sampler2DArrayShadow uShadowDirTex;
@@ -126,6 +133,24 @@ float WorldOcclusion(vec3 P, vec3 N)
 
     float ao = clamp(1.0 - uWorldAoIntensity * occ / wsum, 0.0, 1.0);
     return mix(1.0, ao, inside);
+}
+
+// ================================
+// Sky visibility (local patch 52)
+// ================================
+
+// The ambient light that reaches P: the volume read one voxel out along the normal (so the voxel
+// that decides is in front of the surface, not behind a thin wall), mapped from [0, full] to
+// [floor, 1]. Static (world position and normal only); outside the volume and near its border 1.
+float SkyVisibility(vec3 P, vec3 N)
+{
+    vec3 uvw = (P + N * uSkyVisParams.x - uSkyVisMin) * uSkyVisInvExtent;
+    vec3 edge = min(uvw, 1.0 - uvw);
+    float inside = clamp(min(edge.x, min(edge.y, edge.z)) * 32.0, 0.0, 1.0);
+    if (inside <= 0.0) return 1.0;
+    float v = texture(uSkyVisTex, uvw).r;
+    float sky = mix(uSkyVisParams.y, 1.0, clamp(v * uSkyVisParams.z, 0.0, 1.0));
+    return mix(1.0, sky, inside);
 }
 
 // ================================
@@ -244,6 +269,11 @@ void main()
     if (uWorldAoEnabled)
     {
         orm.x *= WorldOcclusion(P, N);
+    }
+
+    if (uSkyVisEnabled)
+    {
+        orm.x *= SkyVisibility(P, N);
     }
 
     vec3 diff = vec3(0.0);

@@ -275,6 +275,24 @@ R3DAPI void R3D_SetWorldOcclusion(const unsigned char *distance, int w, int h, i
 R3DAPI void R3D_ClearWorldOcclusion(void);
 
 /**
+ * @brief Sets a baked sky-visibility volume for the ambient light.
+ *
+ * Local monolith patch 52 (see patches.md). 'visibility' is a w x h x d grid (x fastest, then y,
+ * then z) of one byte per voxel: how much of the sky (directly or over one bounce) is seen from the
+ * voxel centre, 0 (none: a closed room) to 255 (open sky). Voxel (i, j, k) is centred at
+ * min + (i + 0.5, j + 0.5, k + 0.5) * voxelSize. The ambient pass reads it (trilinear) one voxel out
+ * along each pixel's normal and scales the ambient light (IBL diffuse and specular) by
+ * mix(floor, 1, clamp(v / full, 0, 1)): places that see no sky keep 'floor' of it, places that see
+ * at least 'full' of it keep all. Outside the volume, and near its border, the factor fades to 1.
+ * VRAM: one byte per voxel. The volume stays until the next call or R3D_ClearSkyVisibility().
+ */
+R3DAPI void R3D_SetSkyVisibility(const unsigned char *visibility, int w, int h, int d, Vector3 min, float voxelSize,
+                                 float floor, float full);
+
+/** @brief Drops the sky-visibility volume (and frees its texture). */
+R3DAPI void R3D_ClearSkyVisibility(void);
+
+/**
  * @brief Queues a probe to be rendered for the current frame.
  *
  * The probe is submitted for rendering during R3D_End(), and must be pushed
