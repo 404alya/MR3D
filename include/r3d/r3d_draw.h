@@ -284,10 +284,18 @@ R3DAPI void R3D_ClearWorldOcclusion(void);
  * along each pixel's normal and scales the ambient light (IBL diffuse and specular) by
  * mix(floor, 1, clamp(v / full, 0, 1)): places that see no sky keep 'floor' of it, places that see
  * at least 'full' of it keep all. Outside the volume, and near its border, the factor fades to 1.
- * VRAM: one byte per voxel. The volume stays until the next call or R3D_ClearSkyVisibility().
+ *
+ * Local patch 53: 'edges' (may be NULL) is a grid of the same size of one 16-bit word per voxel:
+ * per axis a (x, y, z: 5 bits at bit 5 * a) where geometry cuts the segment from the voxel's centre
+ * to the centre of its +a neighbour, 0 = not cut, else k (1..31) for a cut around (k - 0.5) / 31
+ * of the way. With it the read leaves out the voxels that geometry separates from the point it
+ * reads (a wall or a ceiling thinner than a voxel blends no light from its other side); without it
+ * the read is the plain trilinear one.
+ * VRAM: one byte per voxel, three with 'edges'. The volume stays until the next call or
+ * R3D_ClearSkyVisibility().
  */
-R3DAPI void R3D_SetSkyVisibility(const unsigned char *visibility, int w, int h, int d, Vector3 min, float voxelSize,
-                                 float floor, float full);
+R3DAPI void R3D_SetSkyVisibility(const unsigned char *visibility, const unsigned short *edges, int w, int h, int d,
+                                 Vector3 min, float voxelSize, float floor, float full);
 
 /** @brief Drops the sky-visibility volume (and frees its texture). */
 R3DAPI void R3D_ClearSkyVisibility(void);
