@@ -85,6 +85,7 @@ uniform bool uSunMinMax;                        //< uShadowDirMinMaxTex is valid
 uniform mat4 uSunFarViewProj;                   //< local patch 50: the sun's far map (uSunFar.w >= 0)
 uniform vec4 uSunFar;                           //< depth bias, slope bias, softness (uv), layer (-1: none)
 uniform float uSunFarFogDist;                   //< local patch 51: no sun shadow past it (the fog hides it)
+uniform float uSunNormalOffset;                 //< local patch 54: the sun shadow is looked up this far out along N (m)
 
 // Local patch 26: without SSR this pass also does compose.frag's work (scene = radiance +
 // specular): it reads the two targets (emission and the lights pass) and writes the scene
@@ -256,7 +257,8 @@ void SunLight(vec3 P, vec3 N, vec3 albedo, vec4 orm, out vec3 diffOut, out vec3 
     {
         mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
         float eyeDist = length(P - uView.position);
-        shadowOut = L_SampleShadowDir(uLight, P, eyeDist, eyeDist, NoL, diskRot);
+        // Local patch 54: looked up uSunNormalOffset out along the normal (0: at P, as R3D does)
+        shadowOut = L_SampleShadowDir(uLight, P + N * uSunNormalOffset, eyeDist, eyeDist, NoL, diskRot);
         shadowValid = 1.0;
     }
 

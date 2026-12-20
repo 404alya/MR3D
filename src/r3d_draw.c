@@ -728,6 +728,14 @@ void R3D_SetSkyVisibility(const unsigned char *visibility, const unsigned short 
     skyVis.params = (Vector3){ voxelSize, floor < 0.0f ? 0.0f : floor > 1.0f ? 1.0f : floor, 1.0f / full };
 }
 
+// Local patch 54: the sun shadow's lookup offset along the normal, see R3D_SetSunNormalOffset()
+static float sunNormalOffset;
+
+void R3D_SetSunNormalOffset(float metres)
+{
+    sunNormalOffset = (metres > 0.0f) ? metres : 0.0f;
+}
+
 void R3D_ClearSkyVisibility(void)
 {
     if (skyVis.texture != 0) glDeleteTextures(1, &skyVis.texture);
@@ -3082,6 +3090,7 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
             : (Vector4){ 0.0f, 0.0f, 0.0f, -1.0f });
         if (far) R3D_SHADER_SET_MAT4(deferred.ambient, uSunFarViewProj, sun->farViewProj);
         if (far) R3D_SHADER_SET_FLOAT(deferred.ambient, uSunFarFogDist, sun_far_fog_dist());
+        R3D_SHADER_SET_FLOAT(deferred.ambient, uSunNormalOffset, sunNormalOffset);     // local patch 54
     }
 
     R3D_RENDER_SCREEN();

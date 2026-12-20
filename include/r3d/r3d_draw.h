@@ -301,6 +301,17 @@ R3DAPI void R3D_SetSkyVisibility(const unsigned char *visibility, const unsigned
 R3DAPI void R3D_ClearSkyVisibility(void);
 
 /**
+ * @brief Sets how far out along the surface normal the deferred ambient pass looks up the sun's shadow.
+ *
+ * Local monolith patch 54 (see patches.md). The sun (lit in the ambient pass, local patch 25) samples
+ * its shadow at P + N * metres instead of at P. A soft shadow's wide PCF disk otherwise needs a large
+ * slope bias so a sloped receiver doesn't shadow itself, and that bias, in metres, lets the sun through
+ * roofs and walls thinner than it; the offset keeps the disk off the receiver's own surface with small
+ * biases instead. 0 (the default) samples at P, as R3D does. Kept until the next call.
+ */
+R3DAPI void R3D_SetSunNormalOffset(float metres);
+
+/**
  * @brief Queues a probe to be rendered for the current frame.
  *
  * The probe is submitted for rendering during R3D_End(), and must be pushed
