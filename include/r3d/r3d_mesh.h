@@ -70,6 +70,15 @@ typedef struct R3D_Mesh {
 
 } R3D_Mesh;
 
+/**
+ * @brief A part of a mesh's indices: `count` of them from `offset` on (counted from the mesh's first index;
+ * local patch 59, R3D_DrawMeshRuns).
+ */
+typedef struct R3D_IndexRun {
+    int offset;
+    int count;
+} R3D_IndexRun;
+
 // ========================================
 // PUBLIC API
 // ========================================
