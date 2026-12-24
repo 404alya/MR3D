@@ -1731,6 +1731,13 @@ void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t
 // Stencil bit that marks "this pixel has been shaded" in the GL_EQUAL pass, cleared after it
 #define GEOMETRY_PREPASS_STENCIL_BIT 0x80
 
+// Local patch 58: the band a draw fades over, as the shaders take it (y = 0: none)
+static Vector2 material_fade(const R3D_Material* material)
+{
+    if (!(material->fadeEnd > material->fadeStart)) return (Vector2) {0};
+    return (Vector2) {material->fadeStart, 1.0f / (material->fadeEnd - material->fadeStart)};
+}
+
 bool geometry_call_prepassable(const r3d_render_call_t* call)
 {
     // A pre-passed draw must produce exactly the depth the shading pass will produce:
@@ -1742,7 +1749,9 @@ bool geometry_call_prepassable(const r3d_render_call_t* call)
     R3D_StencilState stencil = material->stencil;
     // Local patch 28: a material may opt out (cheap shader, many triangles: the pre-pass would
     // only double its vertex cost); it is then drawn once, as any non-prepassable draw
+    // Local patch 58: a dissolving draw discards
     return !material->noDepthPrepass
+        && !(material->fadeEnd > material->fadeStart)
         && material->alphaCutoff <= 0.0f
         && (depthMode == R3D_COMPARE_LESS || depthMode == R3D_COMPARE_LEQUAL)
         && stencil.mode == R3D_COMPARE_ALWAYS
@@ -1764,7 +1773,14 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
     // no alpha test); everything else uses the regular geometry program.
     R3D_SurfaceShader* shader = call->mesh.material.shader;
     r3d_shader_scene_geometry_t* program = NULL;
-    if (mode == GEOMETRY_RASTER_FULL)
+    Vector2 fade = material_fade(material);
+    if (mode == GEOMETRY_RASTER_FULL && fade.y > 0.0f)
+    {
+        R3D_SHADER_USE_SELECT(scene.geometryFade, shader);
+        program = R3D_SHADER_SELECT(scene.geometryFade, shader);
+        R3D_SHADER__SET_VEC2_IMPL(program, uFade, fade);
+    }
+    else if (mode == GEOMETRY_RASTER_FULL)
     {
         R3D_SHADER_USE_SELECT(scene.geometry, shader);
         program = R3D_SHADER_SELECT(scene.geometry, shader);
@@ -1987,6 +2003,7 @@ void raster_forward(const r3d_render_call_t* call)
 
     // NOTE: We don't use the UBO view position because this shader is reused by probes with their own view position
     R3D_SHADER_SET_VEC3_SELECT(scene.forward, shader, uViewPosition, R3D.viewState.camera.position);
+    R3D_SHADER_SET_VEC2_SELECT(scene.forward, shader, uFade, material_fade(material));
 
     /* --- Send matrices --- */
 

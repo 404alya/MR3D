@@ -9,6 +9,7 @@
 #ifndef R3D_MESH_H
 #define R3D_MESH_H
 
+#include <stdint.h>
 #include "./r3d_mesh_data.h"
 #include "./r3d_platform.h"
 #include "./r3d_camera.h"
@@ -94,6 +95,15 @@ R3DAPI R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const Bo
  * @note Optional: without it the shared buffers grow (a copy of all their data) as the meshes come.
  */
 R3DAPI void R3D_ReserveMeshBuffers(int vertexCount, int indexCount);
+
+/**
+ * @brief Triangles over the vertices of meshes that are already loaded (local patch 58).
+ *
+ * `indices` count from the start of the shared vertex buffer: vertex v of a mesh is
+ * `mesh.vertexOffset + v`. The mesh owns its indices, not the vertices: the meshes it was made from
+ * must outlive it. An empty mesh when there is no room.
+ */
+R3DAPI R3D_Mesh R3D_LoadMeshIndices(const uint32_t *indices, int indexCount, BoundingBox aabb);
 
 /**
  * @brief Destroys a 3D mesh and frees its resources.
