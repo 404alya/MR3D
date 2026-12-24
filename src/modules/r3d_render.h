@@ -329,7 +329,7 @@ void r3d_render_quit(void);
 
 /*
  * Grows the global VBO and EBO once for 'vertices' and 'elements' slots to come (local patch 57), to the
- * capacity they would reach step by step. What the free lists hold counts as room.
+ * capacity a pool that is full would grow to (patch 60). What the free lists hold counts as room.
  */
 void r3d_render_reserve(int vertices, int elements);
 
