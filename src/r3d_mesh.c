@@ -20,6 +20,11 @@
 // PUBLIC API
 // ========================================
 
+void R3D_ReserveMeshBuffers(int vertexCount, int indexCount)
+{
+    r3d_render_reserve(vertexCount, indexCount);
+}
+
 R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const BoundingBox* aabb)
 {
     R3D_Mesh mesh = {0};

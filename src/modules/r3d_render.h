@@ -312,6 +312,12 @@ bool r3d_render_init(void);
 void r3d_render_quit(void);
 
 /*
+ * Grows the global VBO and EBO once for 'vertices' and 'elements' slots to come (local patch 57), to the
+ * capacity they would reach step by step. What the free lists hold counts as room.
+ */
+void r3d_render_reserve(int vertices, int elements);
+
+/*
  * Allocates 'count' vertex slots from the global VBO; returns their offset via 'outOffset'.
  * Reuses a free block when possible, otherwise extends the buffer (growing it if needed).
  */

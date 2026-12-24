@@ -88,6 +88,14 @@ extern "C" {
 R3DAPI R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const BoundingBox* aabb);
 
 /**
+ * @brief Makes room for meshes about to be loaded (local patch 57).
+ * @param vertexCount Vertices of all those meshes together.
+ * @param indexCount Indices of all those meshes together.
+ * @note Optional: without it the shared buffers grow (a copy of all their data) as the meshes come.
+ */
+R3DAPI void R3D_ReserveMeshBuffers(int vertexCount, int indexCount);
+
+/**
  * @brief Destroys a 3D mesh and frees its resources.
  * @param mesh R3D_Mesh to destroy.
  */

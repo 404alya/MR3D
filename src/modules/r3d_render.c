@@ -1020,6 +1020,23 @@ void r3d_render_quit(void)
     R3D_LIST_DESTROY(R3D_MOD_RENDER.freeElements);
 }
 
+static int free_list_total(r3d_list_t* list)
+{
+    const r3d_render_range_t* data = (const r3d_render_range_t*)list->elements;
+    int total = 0;
+    for (size_t i = 0; i < R3D_LIST_LENGTH(list); i++) total += data[i].count;
+    return total;
+}
+
+void r3d_render_reserve(int vertices, int elements)
+{
+    int needed = R3D_MOD_RENDER.globalVertexCount + vertices - free_list_total(R3D_MOD_RENDER.freeVertices);
+    if (vertices > 0 && needed > R3D_MOD_RENDER.globalVertexCapacity) vbo_grow(needed);
+
+    needed = R3D_MOD_RENDER.globalElementCount + elements - free_list_total(R3D_MOD_RENDER.freeElements);
+    if (elements > 0 && needed > R3D_MOD_RENDER.globalElementCapacity) ebo_grow(needed);
+}
+
 bool r3d_render_alloc_vertices(int count, int* outOffset)
 {
     R3D_ASSERT(outOffset != NULL);
