@@ -3176,6 +3176,7 @@ void pass_deferred_lights(void)
 
         // Set scissors rect
         r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_SIZE_W, R3D_TARGET_SIZE_H);
+        if (dst.w <= 0 || dst.h <= 0) continue;    // off the screen after all (local patch 65)
         r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
         // Send light data to the GPU
@@ -3391,6 +3392,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
         if (light->fogEnergy == 0.0f) continue;
 
         r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_SIZE_W / 2, R3D_TARGET_SIZE_H / 2);
+        if (dst.w <= 0 || dst.h <= 0) continue;    // off the screen after all (local patch 65)
         r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
         upload_light_block(light);   // (local patch 25: shared helper)
