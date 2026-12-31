@@ -5,6 +5,15 @@
 R3D is an extension library for <a href="https://www.raylib.com/">raylib</a> that expands its 3D capabilities, including rendering, lighting, kinematics, mesh utilities, and related helpers, without turning raylib into a full engine.
 <br clear="left">
 
+> [!NOTE]
+> **MR3D is a modified version of [R3D](https://github.com/Bigfoot71/r3d)** by Le Juez Victor, made for the
+> [monolith](https://github.com/404alya/Monolith) map designer. It is not the original library. Its API still uses the `R3D_` names.
+>
+> - It starts at R3D's commit `48ade11` (2026-09-11); everything after that is our own work.
+> - Each commit's message says what was wrong, what changed and how it was checked.
+> - raylib (modified) and assimp are included in `external/`, so there are no submodules to fetch.
+> - The programs in `examples/` are R3D's own and are not kept up to date here.
+
 ---
 
 [![GitHub Stars](https://img.shields.io/github/stars/Bigfoot71/r3d?style=flat&label=stars)](https://github.com/Bigfoot71/r3d/stargazers)
