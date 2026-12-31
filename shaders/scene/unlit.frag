@@ -42,7 +42,7 @@ uniform sampler2D uAlbedoMap;
 uniform float uAlphaCutoff;
 uniform float uCutoffSign;
 
-// Local patch 58: the band of distances the draw dissolves over (see geometry.frag); y = 0: none
+// The band of distances the draw dissolves over (see geometry.frag); y = 0: none
 uniform vec2 uFade;
 uniform vec3 uViewPosition;
 
@@ -70,6 +70,6 @@ void main()
     FragColor = vec4(ALBEDO, ALPHA);
     FragColor = FogColorMix(FragColor, vLinearDepth);
 #if defined(FOG_BANKS)
-    FragColor = FogBankMix(FragColor, gl_FragCoord.xy * uFrame.texelSize, distance(vPosition, uViewPosition));   // (local patch 62)
+    FragColor = FogBankMix(FragColor, gl_FragCoord.xy * uFrame.texelSize, distance(vPosition, uViewPosition));   //
 #endif
 }

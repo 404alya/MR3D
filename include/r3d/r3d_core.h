@@ -44,7 +44,7 @@ typedef enum R3D_Hint {
     R3D_HINT_IBL_IRRADIANCE_SIZE,           ///< Irradiance cubemap face size, shared by ambient IBL and probes (px). Default: 32
     R3D_HINT_IBL_PREFILTER_SIZE,            ///< Prefiltered cubemap face size, shared by ambient IBL and probes (px). Default: 128
     /**
-     * Number of sun shadow cascades, 1..4 (local monolith patch 41). Each cascade is one
+     * Number of sun shadow cascades, 1..4. Each cascade is one
      * directional shadow layer with its own light-space matrix, pushed by R3D_SetPushCascade().
      * The directional shadow array is sized for them: its first allocation holds 2 x cascades
      * layers of R3D_HINT_SHADOW_DIR_SIZE / sqrt(cascades) px, rounded to 16 (1 cascade: the layers
@@ -52,8 +52,8 @@ typedef enum R3D_Hint {
      */
     R3D_HINT_SHADOW_DIR_CASCADES,
     /**
-     * Most PCF taps of a sun cascade whose radius is wide in its own texels: 8, 16 or 32 (local
-     * monolith patch 44). A cascade whose PCF radius is over 3 texels of its layer takes this many
+     * Most PCF taps of a sun cascade whose radius is wide in its own texels: 8, 16 or
+     * 32. A cascade whose PCF radius is over 3 texels of its layer takes this many
      * taps from a Vogel disk; 8 keeps the plain 8-tap filter everywhere. Other values round up to
      * 8, 16 or 32. Read at R3D_Init() (it becomes a define of every shader). Default: 32
      */
@@ -310,7 +310,7 @@ R3DAPI void R3D_SetDepthPrepass(bool enabled);
 R3DAPI bool R3D_GetOutputDepth(void);
 
 /**
- * @brief Sets whether R3D_End() writes the scene depth into the final target (local patch 24).
+ * @brief Sets whether R3D_End() writes the scene depth into the final target.
  *
  * The final pass copies the scene depth along with the colour, so that the application can
  * draw depth-tested content over the frame afterwards. When nothing does, disabling it skips

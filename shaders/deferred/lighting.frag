@@ -12,7 +12,7 @@
 // Extensions
 // ================================
 
-#ifndef GL_ES   // (local patch 38: the ES prelude has the extensions)
+#ifndef GL_ES   // (the ES prelude has the extensions)
 #extension GL_ARB_texture_cube_map_array : enable
 #endif
 
@@ -50,8 +50,8 @@ uniform sampler2DArrayShadow uShadowDirTex;
 uniform sampler2DArrayShadow uShadowSpotTex;
 uniform CubeArrayShadow uShadowOmniTex;
 
-// Local patch 31: the LIGHT_DISCARD variant discards unlit pixels instead of adding 0. The
-// variant without it (a light whose clip box marked the stencil, patch 23) has no discard
+// The LIGHT_DISCARD variant discards unlit pixels instead of adding 0. The
+// variant without it (a light whose clip box marked the stencil) has no discard
 // at all: a discard in the program costs even where it never runs (late stencil test).
 #ifdef LIGHT_DISCARD
 #   define UNLIT() discard
@@ -82,7 +82,7 @@ void main()
 #endif
     vec3 P = V_GetWorldPosition(vTexCoord, depth);
 
-    /* Outside the light's clip box: no light (local patch 16, keeps unshadowed lights out of the floor below) */
+    /* Outside the light's clip box: no light (keeps unshadowed lights out of the floor below) */
 
     if (any(lessThan(P, uLight.clipMin)) || any(greaterThan(P, uLight.clipMax))) UNLIT();
 
@@ -92,7 +92,7 @@ void main()
     float Ldist = length(Ldelta);
     vec3 L = (uLight.type == LIGHT_DIR) ? -uLight.direction : Ldelta / max(Ldist, 1e-4);
 
-    /* Local patch 31: where Ldist / range >= 1 (the same expression as the attenuation
+    /* Where Ldist / range >= 1 (the same expression as the attenuation
        below, so the same value) the attenuation is pow(0, falloff) = 0 (falloff > 0) and
        the light adds exactly 0: write nothing, before the normal, albedo and ORM reads.
        Most of a near light's screen rect lies outside its sphere. Outside a spot's outer
@@ -110,7 +110,7 @@ void main()
 
     float NoL = dot(N, L);
 
-    /* Local patch 55: a light with a fill also reaches what it doesn't hit directly */
+    /* A light with a fill also reaches what it doesn't hit directly */
 
     if (NoL <= 0.0 && uLight.fill <= 0.0) UNLIT();
 
@@ -119,7 +119,7 @@ void main()
     vec3 albedo = texelFetch(uAlbedoTex, pixCoord, 0).rgb;
     vec4 orm = texelFetch(uOrmTex, pixCoord, 0);
 
-    if (NoL <= 0.0) // only with a fill (local patch 55)
+    if (NoL <= 0.0) // only with a fill
     {
         float reach = pow(1.0 - clamp(Ldist / uLight.range, 0.0, 1.0), uLight.falloff);
         if (uLight.type == LIGHT_SPOT)
@@ -177,13 +177,13 @@ void main()
         shadow *= smoothstep(0.0, 1.0, (theta - uLight.outerCutOff) / epsilon);
     }
 
-    float reach = shadow; // attenuation and cone, without the shadow map (local patch 55)
+    float reach = shadow; // attenuation and cone, without the shadow map
 
     if (uLight.shadowLayer >= 0 && uLight.shadowOpacity != 0.0 && shadow > 1e-4)
     {
         mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
         // Fade by distance from the eye, not view depth: view depth changes when the
-        // camera only turns (local patch 4, see patches.md)
+        // camera only turns
         float eyeDist = length(P - uView.position);
         switch (uLight.type)
         {
@@ -197,7 +197,7 @@ void main()
 
     FragRadiance = vec4(diff * shadow, 1.0);
 
-    /* Local patch 55: the fill, strongest where the light strikes least (at a grazing angle or in shadow);
+    /* The fill, strongest where the light strikes least (at a grazing angle or in shadow);
        it joins the value of the faces turned away above at NoL = 0 */
 
     if (uLight.fill > 0.0)

@@ -89,7 +89,7 @@ R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type)
     return R3D_LoadShadowMapSized(type, 0);
 }
 
-// Local patch 34: an omni map can use a smaller cube (size > 0: the tier nearest to it, see
+// An omni map can use a smaller cube (size > 0: the tier nearest to it, see
 // r3d_light_omni_tier_for_size); the handle keeps the tier in its high 16 bits
 R3D_ShadowMap R3D_LoadShadowMapSized(R3D_LightType type, int size)
 {

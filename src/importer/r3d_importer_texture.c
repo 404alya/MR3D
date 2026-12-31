@@ -495,7 +495,7 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
         }
 
         // The entries live on the scratch stack, but uthash malloc'd its table and buckets:
-        // free those (HASH_CLEAR frees no entries). Local patch 12, see patches.md.
+        // free those (HASH_CLEAR frees no entries).
         HASH_CLEAR(hh, hashTable);
 
         // Parallel texture loading to RAM
@@ -516,7 +516,7 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
         atomic_init(&ctx.writePos, 0);
         atomic_init(&ctx.readPos, 0);
 
-        // Local patch 38: a thread that could not be started is not waited for; without any
+        // A thread that could not be started is not waited for; without any
         // (a web build), this thread loads the images itself
         int startedThreads = 0;
         while (startedThreads < numThreads

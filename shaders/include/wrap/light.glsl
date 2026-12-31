@@ -33,15 +33,15 @@ vec3 L_Specular(vec3 F0, float roughness, float NoV, float NoL, float NoH, float
 #define SHADOW_SAMPLES 8
 
 // Directional shadows fade out over this outer fraction of the map (x, y and depth).
-// Upstream: 0.05. Local patch (see patches.md): 0.01, so a world-fixed map (monolith's
+// Upstream R3D: 0.05. Here 0.01, so a world-fixed map (monolith's
 // static sun tiles) loses less of its area to the fade. Wherever shadows are weighted,
 // both the camera-fitted and the tiled maps keep every point far inside the map, so
 // the fade is exactly 1 there either way and the image doesn't change.
 #define SHADOW_DIR_EDGE_FADE 0.01
 
-// Local patch 41: cascades of a sun blend over the outer fraction of each cascade's range
+// Cascades of a sun blend over the outer fraction of each cascade's range
 #define SHADOW_CASCADE_BAND 0.15
-// Local patch 41: the includer may turn the cascade blend band off (the fog march does:
+// The includer may turn the cascade blend band off (the fog march does:
 // it integrates many steps, so a hard cascade change is invisible there, and the band's
 // second projection and tap set cost the march about 13 % of its time)
 #ifndef L_SUN_CASCADE_BLEND
@@ -59,11 +59,11 @@ const vec2 VOGEL_DISK[8] = vec2[8](
     vec2(-0.446271, -0.859268)
 );
 
-// Local patch 43: a sun cascade whose PCF radius is wide in its own texels (patch 42 keeps the
+// A sun cascade whose PCF radius is wide in its own texels (each cascade keeps the
 // radius in metres, so a near cascade's is ~12 texels) takes L_SUN_WIDE_TAPS taps from a
 // larger Vogel disk: 8 taps that far apart leave the texel steps and the per-pixel rotation's
 // cross-hatch in the penumbra. 32 (the developer's choice, 2026-12-12) or 16 (half the cost,
-// some grain left); 0 = off (the fog march: its many steps average the taps). Patch 44: R3D
+// some grain left); 0 = off (the fog march: its many steps average the taps). R3D
 // defines R3D_SUN_WIDE_TAPS in every shader from R3D_HINT_SHADOW_DIR_WIDE_TAPS (the quality
 // presets choose it); a shader that defines L_SUN_WIDE_TAPS itself keeps its own.
 #ifndef L_SUN_WIDE_TAPS
@@ -131,7 +131,7 @@ const vec2 VOGEL_WIDE[32] = vec2[32](
 );
 #endif
 
-// Local patch 47: fine derivatives where the driver has them: a coarse dFdx is the same for
+// Fine derivatives where the driver has them: a coarse dFdx is the same for
 // both rows of a 2x2 quad, which would hand a pixel the other row's neighbour
 #if defined(GL_ARB_derivative_control) && defined(R3D_DERIVATIVE_CONTROL)
 #define L_DFDX dFdxFine
@@ -141,7 +141,7 @@ const vec2 VOGEL_WIDE[32] = vec2[32](
 #define L_DFDY dFdy
 #endif
 
-// Local patch 47: the mean of a pixel's sun shadow with the other three pixels of its 2x2
+// The mean of a pixel's sun shadow with the other three pixels of its 2x2
 // quad, read through the derivatives (no extra lookups; the diagonal one through the mixed
 // derivative dFdx(dFdy(v)) = v11 - v01 - v10 + v00). Each pixel rotates its taps by its own
 // noise, so the quad's four pixels together hold four times the taps: the cross-hatch of a few
@@ -178,12 +178,12 @@ mat2 L_ShadowDebandingMatrix(vec2 fragCoord)
     return mat2(vec2(cr, -sr), vec2(sr, cr));
 }
 
-// Min/max early-out (see patches.md) of one layer, when the including shader defines
+// Min/max early-out of one layer, when the including shader defines
 // L_SHADOW_DIR_MINMAX and L_SUN_MINMAX_ON is true: where the reference depth is in front
 // of (or behind) every texel the PCF taps can touch, each tap returns exactly 1 (or 0),
 // so the taps are skipped. The texels come from the min/max depth tiles of
-// uShadowDirMinMaxTex; 2x2 tiles cover the footprint, 3x3 a near cascade's wider one (local
-// patch 45). done = false: the taps are needed.
+// uShadowDirMinMaxTex; 2x2 tiles cover the footprint, 3x3 a near cascade's wider one.
+// done = false: the taps are needed.
 float L_ShadowDirMinMax(vec3 projCoords, float compareDepth, int layer, float softness, out bool done)
 {
     done = false;
@@ -197,13 +197,13 @@ float L_ShadowDirMinMax(vec3 projCoords, float compareDepth, int layer, float so
     ivec2 last = ivec2(textureSize(uShadowDirTex, 0).xy) - 1;
     ivec2 t0 = clamp(ivec2(floor(center - radius)), ivec2(0), last) / TILE_SIZE;
     ivec2 t1 = clamp(ivec2(floor(center + radius)) + 1, ivec2(0), last) / TILE_SIZE;
-    // Local patch 45: up to 3 x 3 tiles. Cascade 0's radius (~9 texels of its layer at
+    // Up to 3 x 3 tiles. Cascade 0's radius (~9 texels of its layer at
     // sun.softness 3 with 4 cascades, + 2) spans ~23 texels, which 2 x 2 tiles of 16 cover only
     // about half the time: lit and shadowed pixels there paid every tap (32 in the ambient pass,
     // 8 per fog step), on an Intel HD 5500 most of the cascades' +23 % GPU (2026-12-13)
     bool covered = all(lessThanEqual(t1 - t0, ivec2(2)));
 #if L_SUN_WIDE_TAPS > 0
-    // Local patch 44: a footprint wider than the tiles fetched can't take the early-out: return
+    // A footprint wider than the tiles fetched can't take the early-out: return
     // before the fetches (the result is the same). Only with the wide disk: without it (the fog
     // march, 8 taps) the footprint is almost always covered, and this branch ahead of the
     // fetches cost the march ~5 % (GTX 1660 Ti, 2026-12-13)
@@ -217,7 +217,7 @@ float L_ShadowDirMinMax(vec3 projCoords, float compareDepth, int layer, float so
     float dMin = min(min(a.x, b.x), min(c.x, d.x));
     float dMax = max(max(a.y, b.y), max(c.y, d.y));
 
-    // Local patch 45: a span of 3 tiles adds the middle row and column (where the span is 2 on
+    // A span of 3 tiles adds the middle row and column (where the span is 2 on
     // one axis only, tm repeats t1 there: the fetches repeat a corner, the result is the same)
     if (covered && any(greaterThan(t1 - t0, ivec2(1))))
     {
@@ -251,7 +251,7 @@ float L_ShadowDirTaps(vec3 projCoords, float compareDepth, int layer, float soft
     return shadow / float(SHADOW_SAMPLES);
 }
 
-// Local patch 43: the taps first, first + stride, ... of the wide disk (stride 2: one half, the band)
+// The taps first, first + stride, ... of the wide disk (stride 2: one half, the band)
 float L_ShadowDirTapsWide(vec3 projCoords, float compareDepth, int layer, float softness, mat2 diskRot, int first, int stride)
 {
 #if L_SUN_WIDE_TAPS > 0
@@ -269,13 +269,13 @@ float L_ShadowDirTapsWide(vec3 projCoords, float compareDepth, int layer, float 
 #endif
 }
 
-// Local patch 43: does a cascade's radius (uv units) take the wide disk
+// Does a cascade's radius (uv units) take the wide disk
 bool L_SunWide(float softness)
 {
     return L_SUN_WIDE_TAPS > 0 && softness * float(textureSize(uShadowDirTex, 0).x) > SHADOW_WIDE_TEXELS;
 }
 
-// Local patch 41: the two halves of the taps, a 4-tap mean each (the cascade blend band)
+// The two halves of the taps, a 4-tap mean each (the cascade blend band)
 float L_ShadowDirTapsEven(vec3 projCoords, float compareDepth, int layer, float softness, mat2 diskRot)
 {
     float shadow = 0.0;
@@ -298,14 +298,14 @@ float L_ShadowDirTapsOdd(vec3 projCoords, float compareDepth, int layer, float s
     return shadow / 4.0;
 }
 
-// Local patch 41: cascade c's matrix (c = 0: viewProj), its projected coords and its
+// Cascade c's matrix (c = 0: viewProj), its projected coords and its
 // reference depth (its own biases)
 int L_CascadeLayer(Light light, int c)
 {
     return c == 0 ? light.cascadeLayer.x : (c == 1 ? light.cascadeLayer.y : (c == 2 ? light.cascadeLayer.z : light.cascadeLayer.w));
 }
 
-// Local patch 42: cascade c's PCF radius (uv units of its layer; the app keeps it constant in metres)
+// Cascade c's PCF radius (uv units of its layer; the app keeps it constant in metres)
 float L_CascadeSoftness(Light light, int c)
 {
     return c == 0 ? light.cascadeSoftness.x : (c == 1 ? light.cascadeSoftness.y : (c == 2 ? light.cascadeSoftness.z : light.cascadeSoftness.w));
@@ -355,8 +355,8 @@ float L_SampleShadowDirCascade(Light light, vec3 Pws, float fadeDist, float eyeD
 float L_SampleShadowDirNear(Light light, vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot);
 
 #ifdef L_SUN_FAR
-// Local patch 50: the sun's far map at Pws (the includer declares uSunFarViewProj and uSunFar: depth
-// bias, slope bias, PCF radius in uv units, layer; patch 51: uSunFarFogDist), faded out over its own
+// The sun's far map at Pws (the includer declares uSunFarViewProj and uSunFar: depth
+// bias, slope bias, PCF radius in uv units, layer: uSunFarFogDist), faded out over its own
 // edge, without the opacity
 float L_SampleShadowFar(vec3 Pws, float NoL, mat2 diskRot)
 {
@@ -376,11 +376,11 @@ float L_SampleShadowFar(vec3 Pws, float NoL, mat2 diskRot)
 #endif
 
 // Sun shadow at Pws: the near shadow (the cascades, or the single map) faded out between 75 % and 100 %
-// of the range; with a far map (local patch 50, includers that define L_SUN_FAR) the far map is faded in
+// of the range; with a far map (includers that define L_SUN_FAR) the far map is faded in
 // over the same band, so it alone shadows past the range. The fade d is the near shadow's distance fade
 // (L_ShadowDirFade): near = 1 - d e o (1 - s), so near - (1 - d)(1 - far) = mix(far, 1 - e o (1 - s), d),
 // the crossfade of the edge-faded near shadow and the far one. Past the range the near lookups are skipped.
-// Past uSunFarFogDist (local patch 51: the distance fog leaves less than 1/1024 of the surface there, so no
+// Past uSunFarFogDist (the distance fog leaves less than 1/1024 of the surface there, so no
 // shadow can show) it is 1 without a lookup: the near path past the range still samples the last cascade
 // before its fade makes it 1, which cost more than the far map.
 float L_SampleShadowDir(Light light, vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot)
@@ -404,7 +404,7 @@ float L_SampleShadowDir(Light light, vec3 Pws, float fadeDist, float eyeDist, fl
 // a camera turn doesn't move the cascade borders or the shadow in them. Across the outer
 // SHADOW_CASCADE_BAND of a cascade the two cascades are mixed, each side a 4-tap mean,
 // so the pixel still fetches 8 taps (L_SUN_CASCADE_BLEND false: no band, cascade k alone). Each
-// side takes its own min/max early-out (local patch 45: its tile fetches cost less than its taps).
+// side takes its own min/max early-out (its tile fetches cost less than its taps).
 // Unless cascaded (shadowCascades <= 1), the old single-map path.
 float L_SampleShadowDirNear(Light light, vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot)
 {
@@ -424,7 +424,7 @@ float L_SampleShadowDirNear(Light light, vec3 Pws, float fadeDist, float eyeDist
     return L_SampleShadowDirCascade(light, Pws, fadeDist, eyeDist, L_CascadeIndex(light, eyeDist), NoL, diskRot);
 }
 
-// Local patch 46: the cascaded part of L_SampleShadowDir with the cascade k given (shadowCascades > 1),
+// The cascaded part of L_SampleShadowDir with the cascade k given (shadowCascades > 1),
 // so the fog march can carry k along its ray instead of choosing it at every step
 float L_SampleShadowDirCascade(Light light, vec3 Pws, float fadeDist, float eyeDist, int k, float NoL, mat2 diskRot)
 {
@@ -439,7 +439,7 @@ float L_SampleShadowDirCascade(Light light, vec3 Pws, float fadeDist, float eyeD
         float compareB;
         vec3 projB = L_CascadeProj(light, k + 1, Pws, NoL, compareB);
         float softA = L_CascadeSoftness(light, k), softB = L_CascadeSoftness(light, k + 1);
-        // Local patch 45: a side whose min/max test decides it returns exactly its taps' mean (0 or 1)
+        // A side whose min/max test decides it returns exactly its taps' mean (0 or 1)
         bool doneA, doneB;
         float visA = L_ShadowDirMinMax(projA, compareA, L_CascadeLayer(light, k), softA, doneA);
         if (!doneA) visA = L_SunWide(softA) ? L_ShadowDirTapsWide(projA, compareA, L_CascadeLayer(light, k), softA, diskRot, 0, 2)
@@ -479,7 +479,7 @@ float L_SampleShadowSpot(Light light, vec3 Pws, float NoL, mat2 diskRot)
     return mix(1.0, shadow, light.shadowOpacity);
 }
 
-// Local patch 34: omni maps come in four cube sizes, one array each. The per-light passes
+// Omni maps come in four cube sizes, one array each. The per-light passes
 // (lighting, fog) get the light's array bound to uShadowOmniTex; the forward pass loops
 // over its lights, so it picks the tier's sampler here
 #ifdef MAX_LIGHTS_FORWARD

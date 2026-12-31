@@ -17,7 +17,7 @@
 #include "./modules/r3d_driver.h"
 #include "./common/r3d_helper.h"
 
-// Local patch 67: uploads happen every frame, and in a browser glGetError waits for the GPU (more than half of
+// Uploads happen every frame, and in a browser glGetError waits for the GPU (more than half of
 // a phone's frame). The browser writes GL errors to its console anyway
 #ifdef R3D_WEB
 #define UPLOAD_CLEAR_ERRORS() ((void)0)
@@ -32,7 +32,7 @@
 #include <webgl/webgl2.h>   // glGetBufferSubData
 
 // ========================================
-// MAPPED BUFFERS OF A WEB BUILD (local patch 38, see patches.md)
+// MAPPED BUFFERS OF A WEB BUILD
 // ========================================
 
 // WebGL 2 can't map a buffer: the caller writes into a heap copy of the range, which the

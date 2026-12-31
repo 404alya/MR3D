@@ -1,4 +1,4 @@
-/* r3d_fogbank.c -- Internal R3D fog bank module (local patch 62, see patches.md) */
+/* r3d_fogbank.c -- Internal R3D fog bank module */
 
 #include "./r3d_fogbank.h"
 #include <r3d/r3d_shape.h>

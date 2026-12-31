@@ -103,12 +103,12 @@ void r3d_driver_set_stencil_mask(uint8_t mask);
 
 /*
  * Returns true when the cached state is known to have depth writes off and a zero stencil
- * write mask, so a depth/stencil clear would change nothing (local patch 20).
+ * write mask, so a depth/stencil clear would change nothing.
  */
 bool r3d_driver_depth_stencil_writes_off(void);
 
 /*
- * The cached stencil write mask; false when it isn't known (local patch 23).
+ * The cached stencil write mask; false when it isn't known.
  */
 bool r3d_driver_get_stencil_mask(uint8_t* mask);
 

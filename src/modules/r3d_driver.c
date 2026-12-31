@@ -99,7 +99,7 @@ typedef struct {
     pipeline_entry_t depthFactor;
     pipeline_entry_t stencilFunc;
     pipeline_entry_t stencilRef;
-    pipeline_entry_t stencilFuncMask;   //< glStencilFunc's compare mask (monolith patch: was shared with the write mask)
+    pipeline_entry_t stencilFuncMask;   //< glStencilFunc's compare mask (was shared with the write mask)
     pipeline_entry_t stencilMask;       //< glStencilMask's write mask
     pipeline_entry_t stencilOpFail;
     pipeline_entry_t stencilOpZFail;
@@ -326,7 +326,7 @@ void r3d_driver_set_depth_offset(float units, float factor)
 
         if (units != 0.0f || factor != 0.0f)
         {
-#ifndef R3D_WEB // (local patch 38: fill only in WebGL)
+#ifndef R3D_WEB // (fill only in WebGL)
             r3d_driver_enable(GL_POLYGON_OFFSET_POINT);
             r3d_driver_enable(GL_POLYGON_OFFSET_LINE);
 #endif
@@ -617,7 +617,7 @@ void r3d_driver_set_scissor(int x, int y, int w, int h)
 
 #ifdef R3D_WEB
 
-// Local patch 38: no 64-bit timer queries in WebGL 2 (a debugging aid, unused in a build)
+// No 64-bit timer queries in WebGL 2 (a debugging aid, unused in a build)
 void r3d_driver_timer_start(const char* label) { R3D_UNUSED(label); }
 double r3d_driver_timer_stop(void) { return 0.0; }
 

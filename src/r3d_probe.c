@@ -73,7 +73,7 @@ bool R3D_IsProbeValid(R3D_Probe probe)
     return r3d_env_probe_layer_is_valid(probe.type, (int)probe.handle - 1);
 }
 
-// Local patch 64: probes with a box (R3D_BeginProbeFace is in r3d_draw.c)
+// Probes with a box (R3D_BeginProbeFace is in r3d_draw.c)
 
 bool R3D_LoadProbeBoxes(uint32_t* handles, int count, int faceSize)
 {

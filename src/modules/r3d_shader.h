@@ -15,7 +15,7 @@
 #include <raylib.h>
 #include <stdalign.h>
 #include <stdint.h>
-#include <string.h> // memcmp in R3D_SHADER__SET_MAT4_IMPL (local patch 21)
+#include <string.h> // memcmp in R3D_SHADER__SET_MAT4_IMPL
 
 #include "../common/r3d_helper.h"
 #include "../common/r3d_math.h"
@@ -154,7 +154,7 @@
     }                                                                          \
   } while (0)
 
-// Local patch 21: skip the upload when the matrix is bit-identical to the last
+// Skip the upload when the matrix is bit-identical to the last
 // one uploaded
 #define R3D_SHADER__SET_MAT4_IMPL(target, uniform, value)                      \
   do {                                                                         \
@@ -304,12 +304,12 @@ typedef enum {
   R3D_SHADER_SAMPLER_MAP_NORMAL = 3,
   R3D_SHADER_SAMPLER_MAP_ORM = 4,
 
-  // Smaller omni shadow cube tiers (local patch 34, forward shaders only)
+  // Smaller omni shadow cube tiers (forward shaders only)
   R3D_SHADER_SAMPLER_SHADOW_OMNI_1 = 5,
   R3D_SHADER_SAMPLER_SHADOW_OMNI_2 = 6,
   R3D_SHADER_SAMPLER_SHADOW_OMNI_3 = 7,
 
-  // Baked sky-visibility volume (local patch 52, see patches.md)
+  // Baked sky-visibility volume
   R3D_SHADER_SAMPLER_SKY_VIS = 8,
 
   // Shadow maps
@@ -325,14 +325,14 @@ typedef enum {
   // Scene miscs
   R3D_SHADER_SAMPLER_BONE_MATRICES = 16,
 
-  // Min/max depth tiles of the directional shadow map (local patch, see
-  // patches.md)
+  // Min/max depth tiles of the directional shadow map: the PCF
+  // taps are skipped where all must agree
   R3D_SHADER_SAMPLER_SHADOW_DIR_MINMAX = 17,
 
-  // Sun-visibility volume of the volumetric fog (local patch, see patches.md)
+  // Sun-visibility volume of the volumetric fog
   R3D_SHADER_SAMPLER_FOG_SUNVOL = 18,
 
-  // Baked world-space occlusion volume (local patch 11, see patches.md)
+  // Baked world-space occlusion volume
   R3D_SHADER_SAMPLER_WORLD_AO = 19,
 
   // Buffers
@@ -364,7 +364,7 @@ typedef enum {
   R3D_SHADER_SAMPLER_SOURCE_2D_1 = 43,
   R3D_SHADER_SAMPLER_SOURCE_CUBE_0 = 44,
 
-  // Fog banks (local patch 62)
+  // Fog banks
   R3D_SHADER_SAMPLER_FOG_BANK_DATA = 45,
   R3D_SHADER_SAMPLER_FOG_BANK_NOISE = 46,
   R3D_SHADER_SAMPLER_FOG_BANK_LIGHT = 47,
@@ -386,7 +386,7 @@ typedef enum {
 
 } r3d_shader_sampler_t;
 
-// What WebGL 2 guarantees in total (local patch 38)
+// What WebGL 2 guarantees in total
 #ifdef R3D_WEB
 #define R3D_WEB_TEXTURE_UNITS 32
 #endif
@@ -493,7 +493,7 @@ typedef struct {
 } r3d_shader_uniform_col4_t;
 
 /* Represents matrices, stores the last uploaded value and uniform location
- * (local patch 21: the value was not stored, so every draw re-uploaded its
+ * (the value was not stored, so every draw re-uploaded its
  * model and normal matrices even when they had not changed; zero-initialised
  * like the other caches, which is GL's default) */
 typedef struct {
@@ -557,7 +557,7 @@ typedef struct {
   alignas(4) int32_t layer;
 } r3d_shader_block_env_probe_t;
 
-// Local patch 64: a reflection probe with a box (R3D_ProbeBox)
+// A reflection probe with a box (R3D_ProbeBox)
 typedef struct {
   alignas(16) Vector4 eye;      // w: layer
   alignas(16) Vector4 center;   // w: 1 / fade
@@ -585,7 +585,7 @@ typedef struct {
   alignas(4) int32_t uNumIlluminationProbes;
   alignas(4) int32_t uNumReflectionProbes;
   alignas(4) int32_t uNumPrefilterLevels;
-  alignas(4) int32_t uPrefilterBase;      // (local patch 64, from here on)
+  alignas(4) int32_t uPrefilterBase;      //
   alignas(16) r3d_shader_block_env_probe_box_t
       uProbeBoxes[R3D_SHADER_PROBE_REFLECTION_UBO_CAP];
   alignas(4) int32_t uNumProbeBoxes;
@@ -655,9 +655,9 @@ typedef struct {
     alignas(4) float maxDistance;
     alignas(4) float stepSize;
     alignas(4) int32_t enabled;
-    alignas(4) float fadeStart; // local patch 13
+    alignas(4) float fadeStart;
     alignas(4) float fadeEnd;
-    alignas(4) float fadeNear; // local patch 15
+    alignas(4) float fadeNear;
     uint8_t _pad[4];           // std140: the struct is padded to 16 bytes
   } uVFog;
 
@@ -712,12 +712,12 @@ typedef struct {
   alignas(4) int32_t shadowLayer;
   alignas(4) int32_t type;
   alignas(4) int32_t
-      shadowTier;              // local patch 34: omni cube tier (0 = full size)
-  alignas(4) int32_t shadowCascades; // local patch 41: cascades of a sun (0 = not cascaded)
-  alignas(4) float fill; // local patch 55 (the free slot before clipMin)
-  alignas(16) Vector3 clipMin; // local patch 16
+      shadowTier;              // Omni cube tier (0 = full size)
+  alignas(4) int32_t shadowCascades; // Cascades of a sun (0 = not cascaded)
+  alignas(4) float fill; // the free slot before clipMin
+  alignas(16) Vector3 clipMin;
   alignas(16) Vector3 clipMax;
-  // Local patch 41: cascade k (1..3) = [k - 1] of the matrices; cascade 0 is viewProj. The
+  // Cascade k (1..3) = [k - 1] of the matrices; cascade 0 is viewProj. The
   // int/float arrays are packed: each is one ivec4 / vec4 in the shader
   alignas(16) Matrix cascadeViewProj[3];
   alignas(16) int32_t cascadeLayer[4];
@@ -733,7 +733,7 @@ typedef struct {
   alignas(4) int32_t uNumLights;
 } r3d_shader_block_light_array_t;
 
-// Local patch 41: the light array must stay within the minimum UBO size (16 KiB)
+// The light array must stay within the minimum UBO size (16 KiB)
 _Static_assert(sizeof(r3d_shader_block_light_array_t) <= 16384,
                "light UBO array exceeds 16 KiB");
 
@@ -785,7 +785,7 @@ typedef struct {
   r3d_shader_uniform_float_t uBlurRadius;
 } r3d_shader_prepare_denoiser_sparse_t;
 
-// Monolith patch 48: SSAO's blur, matched to its 4 x 4 rotation pattern (ssao_blur.frag)
+// SSAO's blur, matched to its 4 x 4 rotation pattern (ssao_blur.frag)
 typedef struct {
   GLuint id;
   r3d_shader_uniform_sampler_t uSourceTex;
@@ -1008,7 +1008,7 @@ typedef struct {
   r3d_shader_uniform_float_t uMetalness;
   r3d_shader_uniform_float_t uSpecular;
   r3d_shader_uniform_int_t uDepthOnly;
-  r3d_shader_uniform_int_t uSecondPart;     //< (local patch 67: four targets)
+  r3d_shader_uniform_int_t uSecondPart;     //< (four targets)
   r3d_shader_uniform_vec2_t uFade;
 } r3d_shader_scene_geometry_t;
 
@@ -1047,7 +1047,7 @@ typedef struct {
   r3d_shader_uniform_float_t uSpecular;
   r3d_shader_uniform_vec3_t uViewPosition;
   r3d_shader_uniform_vec2_t uFade;
-  r3d_shader_uniform_sampler_t uBankLightTex;   // the FOG_BANKS variant's (local patch 62)
+  r3d_shader_uniform_sampler_t uBankLightTex;   // the FOG_BANKS variant's
   r3d_shader_uniform_sampler_t uBankRangeTex;
   r3d_shader_uniform_int_t uBankBlend;
 } r3d_shader_scene_forward_t;
@@ -1068,7 +1068,7 @@ typedef struct {
   r3d_shader_uniform_float_t uCutoffSign;
   r3d_shader_uniform_vec2_t uFade;
   r3d_shader_uniform_vec3_t uViewPosition;
-  r3d_shader_uniform_sampler_t uBankLightTex;   // the FOG_BANKS variant's (local patch 62)
+  r3d_shader_uniform_sampler_t uBankLightTex;   // the FOG_BANKS variant's
   r3d_shader_uniform_sampler_t uBankRangeTex;
   r3d_shader_uniform_int_t uBankBlend;
 } r3d_shader_scene_unlit_t;
@@ -1220,29 +1220,29 @@ typedef struct {
   r3d_shader_uniform_sampler_t uIrradianceTex;
   r3d_shader_uniform_sampler_t uPrefilterTex;
   r3d_shader_uniform_sampler_t uBrdfLutTex;
-  r3d_shader_uniform_sampler_t uWorldAoTex; //< local patch 11
+  r3d_shader_uniform_sampler_t uWorldAoTex;
   r3d_shader_uniform_int_t uWorldAoEnabled;
   r3d_shader_uniform_vec3_t uWorldAoMin;
   r3d_shader_uniform_vec3_t uWorldAoInvExtent;
   r3d_shader_uniform_vec2_t uWorldAoDecode;
   r3d_shader_uniform_float_t uWorldAoIntensity;
-  r3d_shader_uniform_sampler_t uSkyVisTex; //< local patch 52
+  r3d_shader_uniform_sampler_t uSkyVisTex;
   r3d_shader_uniform_int_t uSkyVisEnabled;
   r3d_shader_uniform_vec3_t uSkyVisMin;
   r3d_shader_uniform_vec3_t uSkyVisInvExtent;
   r3d_shader_uniform_vec3_t uSkyVisParams;
-  r3d_shader_uniform_int_t uSkyEdgeEnabled; //< local patch 53
-  r3d_shader_uniform_sampler_t uShadowDirTex; //< local patch 25: the sun
+  r3d_shader_uniform_int_t uSkyEdgeEnabled;
+  r3d_shader_uniform_sampler_t uShadowDirTex; //< The sun
   r3d_shader_uniform_sampler_t uShadowSpotTex;
   r3d_shader_uniform_sampler_t uShadowOmniTex;
   r3d_shader_uniform_sampler_t uShadowDirMinMaxTex;
   r3d_shader_uniform_int_t uSunEnabled;
   r3d_shader_uniform_int_t uSunMinMax;
-  r3d_shader_uniform_mat4_t uSunFarViewProj; //< local patch 50: the sun's far map
+  r3d_shader_uniform_mat4_t uSunFarViewProj; //< The sun's far map
   r3d_shader_uniform_vec4_t uSunFar;
-  r3d_shader_uniform_float_t uSunFarFogDist; //< local patch 51
-  r3d_shader_uniform_float_t uSunNormalOffset; //< local patch 54
-  r3d_shader_uniform_sampler_t uRadianceTex; //< local patch 26: compose fused
+  r3d_shader_uniform_float_t uSunFarFogDist;
+  r3d_shader_uniform_float_t uSunNormalOffset;
+  r3d_shader_uniform_sampler_t uRadianceTex; //< Compose fused
   r3d_shader_uniform_sampler_t uSpecularTex;
   r3d_shader_uniform_int_t uCompose;
 } r3d_shader_deferred_ambient_t;
@@ -1262,7 +1262,7 @@ typedef struct {
   GLuint id;
   r3d_shader_uniform_mat4_t uMatProj;
   r3d_shader_uniform_mat4_t uMatView;
-} r3d_shader_deferred_light_volume_t; //< local patch 23: stencil mask of a
+} r3d_shader_deferred_light_volume_t; //< Stencil mask of a
                                       // light's box
 
 typedef struct {
@@ -1273,7 +1273,7 @@ typedef struct {
   r3d_shader_uniform_sampler_t uOrmTex;
   r3d_shader_uniform_sampler_t uSsrTex;
   r3d_shader_uniform_float_t uSsrNumLevels;
-  r3d_shader_uniform_sampler_t uNormalTex;    // (local patch 64, from here on)
+  r3d_shader_uniform_sampler_t uNormalTex;    //
   r3d_shader_uniform_sampler_t uDepthTex;
   r3d_shader_uniform_sampler_t uBrdfLutTex;
   r3d_shader_uniform_int_t uProbeBoxes;
@@ -1308,11 +1308,11 @@ typedef struct {
   r3d_shader_uniform_sampler_t uRadianceTex;
   r3d_shader_uniform_sampler_t uDepthTex;
 #ifdef R3D_WEB
-  r3d_shader_uniform_int_t uFactorPass; // (local patch 38)
+  r3d_shader_uniform_int_t uFactorPass; //
 #endif
 } r3d_shader_deferred_vfog_compose_t;
 
-// Local patch 62
+
 typedef struct {
   GLuint id;
   r3d_shader_uniform_sampler_t uDepthTex;
@@ -1371,7 +1371,7 @@ typedef struct {
   GLuint id;
   r3d_shader_uniform_sampler_t uSceneTex;
   r3d_shader_uniform_sampler_t
-      uBloomTex; //< monolith patch 10: bloom applied here
+      uBloomTex; //< Bloom applied here
   r3d_shader_uniform_int_t uBloomFused;
 } r3d_shader_post_output_t;
 
@@ -1379,9 +1379,9 @@ typedef struct {
   GLuint id;
   r3d_shader_uniform_sampler_t uSceneTex;
   r3d_shader_uniform_sampler_t
-      uDepthTex; //< monolith patch 10: FXAA writes the final target
+      uDepthTex; //< FXAA writes the final target
   r3d_shader_uniform_int_t
-      uWriteDepth; //< local patch 24: whether it copies the depth
+      uWriteDepth; //< Whether it copies the depth
 } r3d_shader_post_fxaa_t;
 
 typedef struct {
@@ -1454,10 +1454,10 @@ typedef struct {
     struct {
       r3d_shader_scene_geometry_t geometry;
       r3d_shader_scene_geometry_t geometryPrepass;
-      r3d_shader_scene_geometry_t geometryFade;     //< Dissolving over a distance band (local patch 58)
+      r3d_shader_scene_geometry_t geometryFade;     //< Dissolving over a distance band
       r3d_shader_scene_forward_t forward;
       r3d_shader_scene_unlit_t unlit;
-      r3d_shader_scene_forward_t forwardBanks;      //< Fogged by the fog banks in front (local patch 62)
+      r3d_shader_scene_forward_t forwardBanks;      //< Fogged by the fog banks in front
       r3d_shader_scene_unlit_t unlitBanks;
       r3d_shader_scene_depth_t depth;
       r3d_shader_scene_depth_cube_t depthCube;
@@ -1478,7 +1478,7 @@ typedef struct {
   r3d_rshade_uniform_buffer_t uniforms;
 } r3d_shader_custom_data_t;
 
-// Local patch 37: which view of r3d_shader_custom_program_t's union a custom shader
+// Which view of r3d_shader_custom_program_t's union a custom shader
 // fills (set by its loader through r3d_shader_custom_alloc), so the free deletes only
 // that view's programs: the views overlap, and every one has an id at offset 0
 typedef enum {
@@ -1490,12 +1490,12 @@ typedef enum {
 typedef struct R3D_ShaderCustom {
   r3d_shader_custom_program_t *program;
   r3d_shader_custom_data_t data;
-  r3d_shader_custom_kind_t kind; // local patch 37
+  r3d_shader_custom_kind_t kind;
   bool programOwner;
   uint32_t serial;  // creation order (1, 2, ...): the draw sort key instead of
-                    // the address (local patch 17)
+                    // the address
   uint32_t sortKey; // the draw sort key: serial unless
-                    // R3D_SetSurfaceShaderSortKey set it (local patch 27)
+                    // R3D_SetSurfaceShaderSortKey set it
 } r3d_shader_custom_t;
 
 // ========================================
@@ -1511,7 +1511,7 @@ extern struct r3d_mod_shader {
   GLenum samplerTargets[R3D_SHADER_SAMPLER_COUNT];
   GLuint samplerBindings[R3D_SHADER_SAMPLER_COUNT];
 #ifdef R3D_WEB
-  GLuint webBindings[R3D_WEB_TEXTURE_UNITS][4]; // per unit and target (patch 38)
+  GLuint webBindings[R3D_WEB_TEXTURE_UNITS][4]; // per unit and target
 #endif
 
   // Uniform buffers
@@ -1533,7 +1533,7 @@ extern struct r3d_mod_shader {
     r3d_shader_prepare_ssao_blur_t ssaoBlur;
     r3d_shader_prepare_ssil_t ssil;
     r3d_shader_prepare_ssgi_t ssgi;
-    r3d_shader_prepare_ssr_t ssr[2];     // [1]: with box probes (local patch 64)
+    r3d_shader_prepare_ssr_t ssr[2];     // [1]: with box probes
     r3d_shader_prepare_dof_coc_t dofCoc;
     r3d_shader_prepare_dof_down_t dofDown;
     r3d_shader_prepare_dof_blur_t dofBlur;
@@ -1557,10 +1557,10 @@ extern struct r3d_mod_shader {
   struct {
     r3d_shader_scene_geometry_t geometry;
     r3d_shader_scene_geometry_t geometryPrepass;
-    r3d_shader_scene_geometry_t geometryFade;       //< Dissolving over a distance band (local patch 58)
+    r3d_shader_scene_geometry_t geometryFade;       //< Dissolving over a distance band
     r3d_shader_scene_forward_t forward;
     r3d_shader_scene_unlit_t unlit;
-    r3d_shader_scene_forward_t forwardBanks;        //< Fogged by the fog banks in front (local patch 62)
+    r3d_shader_scene_forward_t forwardBanks;        //< Fogged by the fog banks in front
     r3d_shader_scene_unlit_t unlitBanks;
     r3d_shader_scene_background_t background;
     r3d_shader_scene_skybox_t skybox;
@@ -1573,10 +1573,10 @@ extern struct r3d_mod_shader {
 
   // Deferred shaders
   struct {
-    r3d_shader_deferred_ambient_t ambient[2];   // [1]: with box probes (local patch 64)
+    r3d_shader_deferred_ambient_t ambient[2];   // [1]: with box probes
     r3d_shader_deferred_lighting_t lighting;
     r3d_shader_deferred_lighting_t
-        lightingDiscard; //< local patch 31: LIGHT_DISCARD variant
+        lightingDiscard; //< LIGHT_DISCARD variant
     r3d_shader_deferred_light_volume_t lightVolume;
     r3d_shader_deferred_compose_t compose;
     r3d_shader_deferred_fog_t fog;
@@ -1936,7 +1936,7 @@ bool r3d_shader_init(void);
 void r3d_shader_quit(void);
 
 /*
- * The texture unit of a sampler (local patch 38): its number, or in a web build, which has
+ * The texture unit of a sampler: its number, or in a web build, which has
  * half as many units, the one WEB_SAMPLER_UNITS gives it.
  */
 #ifdef R3D_WEB
@@ -1985,7 +1985,7 @@ r3d_shader_custom_t *r3d_shader_custom_clone(r3d_shader_custom_t *custom);
  * Releases the GPU and CPU resources of a custom shader.
  * Always frees the uniform buffer if present.
  * Only deletes the GL programs if the shader owns them, and only those of its kind,
- * each once (local patch 37).
+ * each once.
  * Safe to call with NULL.
  */
 void r3d_shader_custom_free(r3d_shader_custom_t *custom);
@@ -2033,7 +2033,7 @@ void r3d_shader_custom_bind_samplers(r3d_shader_custom_t *shader);
 void r3d_shader_invalidate_cache(void);
 
 /*
- * Local patch 63: call after deleting a texture that shaders sampled: GL may give its name to the next
+ * Call after deleting a texture that shaders sampled: GL may give its name to the next
  * one, which would then pass for bound already.
  */
 void r3d_shader_forget_texture(GLuint texture);

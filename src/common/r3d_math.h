@@ -76,7 +76,7 @@ static inline int32_t r3d_log2i_fast(uint32_t value)
 // COLOR FUNCTIONS
 // ========================================
 
-// Local patch 58: a colour uniform is converted on every change of material (3 powf each); the 256
+// A colour uniform is converted on every change of material (3 powf each); the 256
 // results are kept, the same values
 static inline float r3d_srgb8_to_linear(unsigned char c)
 {

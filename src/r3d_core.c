@@ -7,7 +7,7 @@
  */
 
 #include <r3d/r3d_core.h>
-#include <r3d/r3d_draw.h>     // R3D_ClearWorldOcclusion (local patch 11)
+#include <r3d/r3d_draw.h>     // R3D_ClearWorldOcclusion
 #include <raymath.h>
 #include <float.h>
 #include <glad.h>
@@ -40,7 +40,7 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
     [R3D_HINT_IBL_IRRADIANCE_SIZE]           = 32,
     [R3D_HINT_IBL_PREFILTER_SIZE]            = 128,
     [R3D_HINT_SHADOW_DIR_CASCADES]           = 1,
-    [R3D_HINT_SHADOW_DIR_WIDE_TAPS]          = 32,   // local patch 44
+    [R3D_HINT_SHADOW_DIR_WIDE_TAPS]          = 32,
 };
 
 // ========================================
@@ -110,10 +110,10 @@ void R3D_SetHint(R3D_Hint hint, int value)
         value = R3D_CLAMP(value, MIN_TEXMAP_SIZE, maxTexSize);
         break;
     case R3D_HINT_SHADOW_DIR_CASCADES:
-        value = R3D_CLAMP(value, 1, R3D_LIGHT_CASCADE_MAX); // local patch 41
+        value = R3D_CLAMP(value, 1, R3D_LIGHT_CASCADE_MAX);
         break;
     case R3D_HINT_SHADOW_DIR_WIDE_TAPS:
-        value = value <= 8 ? 8 : value <= 16 ? 16 : 32;     // local patch 44: the disks light.glsl has
+        value = value <= 8 ? 8 : value <= 16 ? 16 : 32;     // The disks light.glsl has
         break;
     case R3D_HINT_COUNT:
         break;
@@ -162,7 +162,7 @@ bool R3D_Init(int resWidth, int resHeight)
     R3D.upscaleMode   = R3D_UPSCALE_NEAREST;
     R3D.downscaleMode = R3D_DOWNSCALE_NEAREST;
     R3D.outputMode    = R3D_OUTPUT_SCENE;
-    R3D.outputDepth   = true;   // local patch 24
+    R3D.outputDepth   = true;
 
     R3D.textureFilter = TEXTURE_FILTER_TRILINEAR;
     R3D.textureWrap   = TEXTURE_WRAP_CLAMP;
@@ -233,9 +233,9 @@ bool R3D_Init(int resWidth, int resHeight)
 
 void R3D_Close(void)
 {
-    R3D_ClearWorldOcclusion();  // local patch 11
-    R3D_ClearSkyVisibility();   // local patch 52
-    r3d_fogbank_quit();         // local patch 62
+    R3D_ClearWorldOcclusion();
+    R3D_ClearSkyVisibility();
+    r3d_fogbank_quit();
     r3d_stack_destroy(R3D.stack);
     r3d_texture_quit();
     r3d_target_quit();

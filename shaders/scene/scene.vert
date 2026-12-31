@@ -33,7 +33,7 @@ layout(location = 1) in vec2 aTexCoord;
 layout(location = 2) in vec3 aNormal;
 layout(location = 3) in vec4 aTangent;
 layout(location = 4) in vec4 aColor;
-#ifdef GL_ES    // (local patch 38: WebGL checks that the attribute's bytes are unsigned here too)
+#ifdef GL_ES    // (WebGL checks that the attribute's bytes are unsigned here too)
 layout(location = 5) in uvec4 aBoneIndicesU;
 #define aBoneIndices ivec4(aBoneIndicesU)
 #else
@@ -62,7 +62,7 @@ smooth out float vLinearDepth;
 #endif // GEOMETRY || FORWARD || UNLIT || PROBE
 
 #if defined(R3D_NO_DEPTH_CLAMP) && defined(DEPTH)
-smooth out vec2 vClampDepth;    // (local patch 38, see main)
+smooth out vec2 vClampDepth;    // (see main)
 #endif
 
 #if defined(DECAL)
@@ -74,7 +74,7 @@ smooth out mat3 vDecalAxes;
 // Samplers & Uniforms
 // ================================
 
-// Local patch 38: GLSL ES has no 1D textures; a web build uploads the row as a 2D one
+// GLSL ES has no 1D textures; a web build uploads the row as a 2D one
 #ifdef GL_ES
 uniform sampler2D uBoneMatricesTex;
 #define BONE_TEXEL(i) ivec2(i, 0)
@@ -272,7 +272,7 @@ void main()
     gl_Position = MATRIX_VIEW_PROJECTION * vec4(vPosition, 1.0);
 
 #if defined(R3D_NO_DEPTH_CLAMP) && defined(DEPTH)
-    // Local patch 38: a program may turn on GL_DEPTH_CLAMP so that casters in front of a
+    // A program may turn on GL_DEPTH_CLAMP so that casters in front of a
     // directional shadow map's near plane keep their shadow. WebGL without EXT_depth_clamp:
     // nothing is clipped in z and depth.frag writes the clamped depth, as the hardware would
     // (orthographic maps only: w is 1 there, so z interpolates linearly)

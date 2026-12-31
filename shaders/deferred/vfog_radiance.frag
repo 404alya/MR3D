@@ -12,7 +12,7 @@
 // Extensions
 // ================================
 
-#ifndef GL_ES   // (local patch 38: the ES prelude has the extensions)
+#ifndef GL_ES   // (the ES prelude has the extensions)
 #extension GL_ARB_texture_cube_map_array : enable
 #endif
 
@@ -47,9 +47,9 @@ uniform sampler2DArrayShadow uShadowDirTex;
 uniform sampler2DArrayShadow uShadowSpotTex;
 uniform CubeArrayShadow uShadowOmniTex;
 
-uniform sampler2DArray uShadowDirMinMaxTex;     // RG = min/max depth per 16x16 texels (local patch)
+uniform sampler2DArray uShadowDirMinMaxTex;     // RG = min/max depth per 16x16 texels
 
-// Baked sun visibility of directional lights (local patch, see patches.md): R = mean
+// Baked sun visibility of directional lights: R = mean
 // shadow visibility per voxel over the box [uFogSunVolMin, uFogSunVolMin + extent]
 uniform sampler3D uFogSunVolTex;
 uniform bool uFogSunVolEnabled;
@@ -64,8 +64,8 @@ uniform vec3 uFogSunVolHalfTexel;   // half a voxel in texture coordinates
 // The sun's min/max early-out is always on here (see wrap/light.glsl)
 #define L_SHADOW_DIR_MINMAX
 #define L_SUN_MINMAX_ON true
-#define L_SUN_CASCADE_BLEND false   // local patch 41: no cascade blend band in the march
-#define L_SUN_WIDE_TAPS 0           // local patch 43: the march keeps 8 taps (its steps average them)
+#define L_SUN_CASCADE_BLEND false   // No cascade blend band in the march
+#define L_SUN_WIDE_TAPS 0           // The march keeps 8 taps (its steps average them)
 #include <wrap/light.glsl>
 #include <wrap/view.glsl>
 
@@ -83,11 +83,11 @@ float PhaseFunction_Schlick(vec3 w0, vec3 w1)
 }
 
 // Directional shadow visibility at Pws: one trilinear fetch of the baked volume inside
-// it (local patch, see patches.md), else L_SampleShadowDir with NoL = 1. Same fades as
+// it, else L_SampleShadowDir with NoL = 1. Same fades as
 // there: distFade by fadeDist; edgeFade is 1 wherever the shadow is weighted. The eye
-// distance is the step's own (local patch 4 and 41: the cascade follows the step, not the
+// distance is the step's own (the cascade follows the step, not the
 // surface behind the march).
-// Local patch 46: t = the step's distance from the eye along the ray (the march's own distance,
+// T = the step's distance from the eye along the ray (the march's own distance,
 // which length(Pws - eye) only repeated with rounding); k = the step's cascade, carried along the
 // ray: t only grows, so k only moves outward (a compare per step instead of the full choice)
 float VFog_SunVisibility(vec3 Pws, float fadeDist, float t, inout int k, mat2 diskRot)
@@ -104,11 +104,11 @@ float VFog_SunVisibility(vec3 Pws, float fadeDist, float t, inout int k, mat2 di
     return L_SampleShadowDirCascade(uLight, Pws, fadeDist, t, k, 1.0, diskRot);
 }
 
-// Distance fade of the fog density (local patch 13, see patches.md): 1 up to
-// uVFog.fadeStart from the eye, smoothstep down to 0 at uVFog.fadeEnd. Local patch 15:
+// Distance fade of the fog density: 1 up to
+// uVFog.fadeStart from the eye, smoothstep down to 0 at uVFog.fadeEnd. Near the eye:
 // with uVFog.fadeNear > 0 it also fades in, smoothstep from 0 at the eye to 1 at fadeNear,
 // so the fog around the eye (sunlit or not) doesn't veil the whole view. Only called when
-// a fade is set; without one the march below runs the unpatched arithmetic.
+// a fade is set; without one the march below runs the plain arithmetic.
 float VFog_DensityFade(float t)
 {
     float f = 1.0;
@@ -154,7 +154,7 @@ void VFog_GetMarchRange(vec3 rayOrigin, vec3 rayDir, float maxDist, out float tE
     tEnter = max(tCenter - halfChord, 0.0);
     tExit = min(tCenter + halfChord, maxDist);
 
-    // Clip box (local patch 16): march only where the ray is inside it. Lights without one
+    // Clip box: march only where the ray is inside it. Lights without one
     // have +-1e30 bounds; the slab test is skipped for them, so their march is unchanged.
     if (uLight.clipMin.x > -1e29)
     {
@@ -208,9 +208,9 @@ void main()
     vec3 radiance = vec3(0.0);
     float transmittance = 1.0;
 
-    // Density fade (local patch 13): t = distance of the march position from the eye.
+    // Density fade: t = distance of the march position from the eye.
     // Past fadeEnd the density is 0, so those steps add nothing: stop the march there.
-    // A near fade-in alone (local patch 15) takes the same per-step path.
+    // A near fade-in alone takes the same per-step path.
     bool fadeOn = uVFog.fadeEnd > 0.0 || uVFog.fadeNear > 0.0;
     float tStart = tEnter + uVFog.stepSize * jitter;
     if (uVFog.fadeEnd > 0.0) rayDist = min(rayDist, uVFog.fadeEnd - tStart);
@@ -227,7 +227,7 @@ void main()
     // L_SampleShadowDir fades the shadow out by the distance to the surface behind the
     // march (constant along the ray) and weights it by exactly 0 at fragDist >= range,
     // e.g. on sky pixels. Skip its taps there: same result, no wasted PCF lookups.
-    // With a density fade (local patch 14) the shadow fades by each step's own distance
+    // With a density fade the shadow fades by each step's own distance
     // from the eye instead, so the per-step branch below decides.
     if (uLight.type == LIGHT_DIR && fragDist >= uLight.range && !fadeOn) hasShadow = false;
 
@@ -235,7 +235,7 @@ void main()
     float invRange = 1.0 / max(uLight.range, 1e-4);
     float invEpsilon = 1.0 / max(uLight.innerCutOff - uLight.outerCutOff, 1e-4);
 
-    // Directional light (local patch 9, see patches.md): L, and so the phase function and
+    // Directional light: L, and so the phase function and
     // the whole in-scatter factor, are constant along the ray; only the visibility varies.
     // Same arithmetic in the same order as the generic loop below, just hoisted.
     if (uLight.type == LIGHT_DIR)
@@ -243,10 +243,10 @@ void main()
         float phase = PhaseFunction_Schlick(-uLight.direction, fragToCameraNorm);
         vec3 LiDir = uVFog.scatteringDensity * uVFog.scatteringColor.rgb * phase * lightColor;
 
-        // With a density fade (local patch 13) the per-step factors vary: plain loop.
+        // With a density fade the per-step factors vary: plain loop.
         if (fadeOn)
         {
-            // Shadow fade by the step's distance from the eye (local patch 14), not by
+            // Shadow fade by the step's distance from the eye, not by
             // fragDist: fragDist is constant along the ray, so all fog in front of a surface
             // past 0.75 range went fully sunlit at once, a hard line across the haze where
             // the ground crosses that distance. Steps closer than range lie inside the shadow
@@ -293,7 +293,7 @@ void main()
         rayDist = 0.0;  // skip the generic loop
     }
 
-    // Spot lights (local patch 33): the march runs through the whole range sphere, but a step
+    // Spot lights: the march runs through the whole range sphere, but a step
     // outside the outer cone adds exactly 0 (the cone factor's smoothstep is 0 there). Such a
     // step only advances the transmittance, by the same expression as below, so the result is
     // bit-identical. The test widens the cone by 1e-3 in cosine, so rounding can't skip a step

@@ -34,7 +34,7 @@ smooth in float vLinearDepth;
 // Out - Fragments
 // ================================
 
-// Local patch 67: WebGL 2 promises only 4 targets, and many Android phones have no more. There the
+// WebGL 2 promises only 4 targets, and many Android phones have no more. There the
 // G-buffer is filled in two rounds by the same program, so that both have the same depths.
 #if defined(R3D_FOUR_TARGETS)
 layout(location = 0) out vec4 FragPart0;
@@ -68,7 +68,7 @@ uniform float uMetalness;
 uniform float uSpecular;
 
 #if defined(GEOMETRY_PREPASS)
-// Monolith patch (depth pre-pass): this variant is used both for the depth-only
+// Depth pre-pass: this variant is used both for the depth-only
 // pre-pass (uDepthOnly, colour writes masked) and for the shading pass after it,
 // so gl_Position, and thus the depth tested with GL_EQUAL, comes from the same
 // program. It has no alpha test (R3D_NO_ALPHA_TEST): without any `discard` the
@@ -77,7 +77,7 @@ uniform bool uDepthOnly;
 #endif
 
 #if defined(GEOMETRY_FADE)
-// Local patch 58: a draw that dissolves over a band of distances from the camera: x = where the
+// A draw that dissolves over a band of distances from the camera: x = where the
 // band starts, y = 1 / its length. The pattern is the pixel's own (interleaved gradient noise), so
 // it is the same every frame.
 uniform vec2 uFade;

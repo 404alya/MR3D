@@ -86,7 +86,7 @@ R3DAPI R3D_SurfaceShader* R3D_LoadSurfaceShaderAlias(R3D_SurfaceShader* shader);
 R3DAPI void R3D_UnloadSurfaceShader(R3D_SurfaceShader* shader);
 
 /**
- * @brief Sets where draws with this shader go in the draw sort (local patch 27).
+ * @brief Sets where draws with this shader go in the draw sort.
  *
  * Draws are sorted by priority, then by this key, then by textures and state. By default the key
  * is the shader's creation serial (1, 2, ... in the order shaders and aliases are made); a draw

@@ -2721,7 +2721,7 @@ int *rlGetShaderLocsDefault(void)
 // Render batch management
 //------------------------------------------------------------------------------------------------
 #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
-// Sets up a batch attribute from the bound buffer. R3D local patch 39: a shader without the attribute has
+// Sets up a batch attribute from the bound buffer. Changed for R3D: a shader without the attribute has
 // location -1 (the default shader has no normals), which is a GL error, reported by browsers
 static void rlBatchVertexAttribute(int location, int components, int type, bool normalized)
 {
@@ -4880,7 +4880,7 @@ static void rlLoadShaderDefault(void)
 
 #if defined(GRAPHICS_API_OPENGL_ES3)
     "#version 300 es                    \n"
-    "precision highp float;             \n"     // Precision required for OpenGL ES3 (WebGL 2) (R3D local patch 39: mediump is 16 bits on some GPUs)
+    "precision highp float;             \n"     // Precision required for OpenGL ES3 (WebGL 2) (mediump is 16 bits on some GPUs)
     "in vec3 vertexPosition;            \n"
     "in vec2 vertexTexCoord;            \n"
     "in vec4 vertexColor;               \n"
@@ -4888,7 +4888,7 @@ static void rlLoadShaderDefault(void)
     "out vec4 fragColor;                \n"
 #elif defined(GRAPHICS_API_OPENGL_ES2)
     "#version 100                       \n"
-    "precision highp float;             \n"     // Precision required for OpenGL ES2 (WebGL) (R3D local patch 39: mediump is 16 bits on some GPUs)
+    "precision highp float;             \n"     // Precision required for OpenGL ES2 (WebGL) (mediump is 16 bits on some GPUs)
     "attribute vec3 vertexPosition;     \n"
     "attribute vec2 vertexTexCoord;     \n"
     "attribute vec4 vertexColor;        \n"

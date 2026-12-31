@@ -17,7 +17,7 @@
 #include <lib/math.glsl>
 #include <ubo/fx.glsl>
 
-// Local patch 64: where a box probe gives the reflection, only what stands right at the surface comes from the
+// Where a box probe gives the reflection, only what stands right at the surface comes from the
 // screen (a tyre on wet asphalt). The rest would change its look when it leaves the screen, as the camera turns
 #ifdef PROBE_BOXES
 #include <ubo/env.glsl>

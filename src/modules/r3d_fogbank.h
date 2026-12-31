@@ -1,4 +1,4 @@
-/* r3d_fogbank.h -- Internal R3D fog bank module (local patch 62, see patches.md)
+/* r3d_fogbank.h -- Internal R3D fog bank module
  *
  * The banks of a frame: culled, sorted into groups, and written into the texture the march reads.
  */

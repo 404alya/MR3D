@@ -1,6 +1,6 @@
 /* fog_sunvol.frag -- Bakes one slice of the volumetric fog's sun-visibility volume
  *
- * Local monolith patch (see patches.md). For a static directional light and static
+ * For a static directional light and static
  * geometry the shadow visibility the fog march samples is a fixed function of the world
  * position, so it is baked once into a 3D texture (one voxel per fragment, one draw per
  * z slice) and vfog_radiance.frag takes one trilinear fetch per step instead of the

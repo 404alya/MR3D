@@ -84,7 +84,7 @@ extern struct r3d_env {
     r3d_list_t* listProbeReflection;
     r3d_list_t* listProbeJobs;
 
-    // Local patch 64: reflection probes with a box. Their pictures are layers of `prefilter`, whose faces grow
+    // Reflection probes with a box. Their pictures are layers of `prefilter`, whose faces grow
     // to theirs while there are any (the ambient maps' chains then start at a higher level)
     r3d_env_cubemap_t boxCapture;       // the picture being taken, boxSize a face
     int boxSize;                        // 0: none loaded
@@ -157,14 +157,14 @@ void r3d_env_prefilter_bind_fbo(int layer, int face, int mipLevel);
 /**/
 bool r3d_env_prefilter_layer_is_valid(int layer);
 
-/* Local patch 64: the level of the prefilter array that faces of `size` texels are at */
+/* The level of the prefilter array that faces of `size` texels are at */
 int r3d_env_prefilter_level(int size);
 
-/* Local patch 64: layers for `count` box probes with faces of `size` texels; the caller releases them */
+/* Layers for `count` box probes with faces of `size` texels; the caller releases them */
 bool r3d_env_box_load(uint32_t* handles, int count, int size);
 void r3d_env_box_unload(const uint32_t* handles, int count);
 
-/* Local patch 64: the framebuffer of one face of the picture being taken; then its filtering into a layer */
+/* The framebuffer of one face of the picture being taken; then its filtering into a layer */
 void r3d_env_box_bind_fbo(int face);
 void r3d_env_box_gen_mipmaps(void);
 

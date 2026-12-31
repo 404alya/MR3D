@@ -112,7 +112,7 @@ void SceneFragment(vec2 texCoord, mat3 tbn, float alphaCutoff, float cutoffSign)
     //  ->  0.0 : Disables alpha test
 
 #if defined(R3D_NO_ALPHA_TEST)
-    // Monolith patch: variants for draws that never alpha test contain no `discard`
+    // Variants for draws that never alpha test contain no `discard`
 #   define ALPHA_TEST(alpha)
 #else
 #   define ALPHA_TEST(alpha) if (cutoffSign * (alpha - alphaCutoff) < 0.0) discard;

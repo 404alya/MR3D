@@ -136,7 +136,7 @@ static bool cubemap_array_expand(r3d_env_cubemap_array_t* arr, uint32_t growth)
     if (arr->texture != 0)
     {
         glDeleteTextures(1, &arr->texture);
-        r3d_shader_forget_texture(arr->texture);    // (local patch 64)
+        r3d_shader_forget_texture(arr->texture);    //
     }
     arr->texture = newTexture;
 
@@ -155,7 +155,7 @@ static bool cubemap_array_expand(r3d_env_cubemap_array_t* arr, uint32_t growth)
     return true;
 }
 
-// Local patch 64: other face sizes (powers of two apart), keeping every level both sizes have
+// Other face sizes (powers of two apart), keeping every level both sizes have
 static void cubemap_array_resize(r3d_env_cubemap_array_t* arr, int size)
 {
     if (size == arr->size) return;

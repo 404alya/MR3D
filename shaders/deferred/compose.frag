@@ -43,7 +43,7 @@ uniform sampler2D uSsrTex;
 
 uniform float uSsrNumLevels;
 
-// Local patch 64: with box probes the reflection found on the screen weighs what the probe's does, or it would
+// With box probes the reflection found on the screen weighs what the probe's does, or it would
 // change its brightness where one takes over from the other
 uniform sampler2D uNormalTex;
 uniform sampler2D uDepthTex;

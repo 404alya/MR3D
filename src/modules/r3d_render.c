@@ -20,7 +20,7 @@
 #include "../common/r3d_helper.h"
 #include "../common/r3d_math.h"
 #include "../common/r3d_hash.h"
-#include "./r3d_shader.h"      // r3d_shader_custom_t (shader_sort_key, local patch 17)
+#include "./r3d_shader.h"      // r3d_shader_custom_t (shader_sort_key)
 #include "../r3d_core_state.h"
 
 // ========================================
@@ -121,11 +121,11 @@ static void vao_configure(bool rebindVbo, bool configInstances)
     }
 }
 
-// Local patch 60: the size from which the pools stop doubling (1 Mi vertices = 36 MiB, 1 Mi indices = 4 MiB)
+// The size from which the pools stop doubling (1 Mi vertices = 36 MiB, 1 Mi indices = 4 MiB)
 #define POOL_DOUBLING_MAX (1 << 20)
 
 /*
- * Local patch 60: the capacity a full pool grows to: twice as much while it is small, then an eighth
+ * The capacity a full pool grows to: twice as much while it is small, then an eighth
  * more. A pool never shrinks, so doubling a large one kept up to half of it empty.
  */
 static int pool_capacity(int capacity, int minCapacity)
@@ -184,7 +184,7 @@ static bool ebo_grow(int minCapacity)
     glGenBuffers(1, &newEbo);
 
 #ifdef R3D_WEB
-    // Local patch 38: WebGL copies index data only between buffers first bound as index buffers
+    // WebGL copies index data only between buffers first bound as index buffers
     glBindVertexArray(0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, newEbo);
 #endif
@@ -565,7 +565,7 @@ static void instances_disable(R3D_InstanceFlags flags)
 }
 */
 
-// Local patch 38: the indexed draws. WebGL 2 has no base vertex: the indices already hold it
+// The indexed draws. WebGL 2 has no base vertex: the indices already hold it
 // (r3d_render_upload_elements).
 static inline void draw_elements(GLenum primitive, r3d_render_range_t indices, int baseVertex)
 {
@@ -589,7 +589,7 @@ static inline void draw_elements_instanced(GLenum primitive, r3d_render_range_t 
 #endif
 }
 
-// Local patch 38: WebGL checks the buffer of every enabled attribute the program names, also in
+// WebGL checks the buffer of every enabled attribute the program names, also in
 // a draw without instances, and a freed instance buffer fails that check: switch them off
 static inline void instances_release(void)
 {
@@ -783,8 +783,8 @@ static inline float calculate_max_distance_to_camera(const BoundingBox* aabb, co
     return maxDistSq;
 }
 
-// Sort key of a custom shader: its creation serial, or the key the caller set (local patch 27); 0 =
-// none (local patch 17; was its address, which differs from run to run, so identical runs drew in
+// Sort key of a custom shader: its creation serial, or the key the caller set; 0 =
+// none (was its address, which differs from run to run, so identical runs drew in
 // different orders)
 static inline uintptr_t shader_sort_key(const struct R3D_ShaderCustom* shader)
 {
@@ -943,7 +943,7 @@ static int compare_materials_only(const void* a, const void* b)
     int cmp = compare_material(aEntry, bEntry);
     if (cmp != 0) return cmp;
 
-    // Local patch 59: equal ones in the order they were queued (a stable qsort did that; not every libc's is)
+    // Equal ones in the order they were queued (a stable qsort did that; not every libc's is)
     return compare_i32(*(const int*)a, *(const int*)b);
 }
 
@@ -1299,7 +1299,7 @@ void r3d_render_upload_elements(int offset, const GLuint* indices, int count, in
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, R3D_MOD_RENDER.globalEbo);
 
 #ifdef R3D_WEB
-    // Local patch 38: no base vertex in WebGL 2 (draw_elements), so the indices carry it
+    // No base vertex in WebGL 2 (draw_elements), so the indices carry it
     GLuint chunk[1024];
     for (int done = 0; done < count;)
     {

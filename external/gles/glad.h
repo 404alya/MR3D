@@ -1,6 +1,6 @@
 /* glad.h -- the OpenGL header of a web build (WebGL 2 through Emscripten's OpenGL ES 3.0).
  *
- * Local monolith patch 38 (see patches.md). CMakeLists.txt puts this folder in front of
+ * CMakeLists.txt puts this folder in front of
  * external/glad when the compiler is Emscripten, so every `#include <glad.h>` finds it.
  * It declares OpenGL ES 3.0 and adds what R3D's shared code names beyond it:
  *   - enums WebGL 2 has no use for, so tables and switches compile unchanged;

@@ -36,11 +36,11 @@ out vec4 FragColor;
 // ================================
 
 uniform sampler2D uSceneTex;
-uniform sampler2D uBloomTex;    //< monolith patch 10: bloom is applied here when uBloomFused
+uniform sampler2D uBloomTex;    //< Bloom is applied here when uBloomFused
 uniform bool uBloomFused;
 
 // ================================
-// Monolith patch 10: 16-bit float rounding
+// 16-bit float rounding
 // ================================
 
 // Rounds to a half float the way storing into the RGBA16F scene target did when bloom was
@@ -235,7 +235,7 @@ void main()
 {
     vec4 color = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0);
 
-    // Monolith patch 10: the bloom composite (post/bloom.frag, same math) folded into this
+    // The bloom composite (post/bloom.frag, same math) folded into this
     // pass, which saves a full-resolution write + read of the scene. The mixed colour is
     // rounded to a half float like the scene target stored it (RoundToHalf).
     if (uBloomFused)

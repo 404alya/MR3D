@@ -68,11 +68,11 @@ extern struct r3d_core_state {
     R3D_UpscaleMode upscaleMode;        //< Upscaling mode used during the final blit
     R3D_DownscaleMode downscaleMode;    //< Downscaling mode used during the final blit
     R3D_OutputMode outputMode;          //< Defines which buffer we should output in R3D_End()
-    bool depthPrepass;                  //< Depth-only pre-pass before the geometry pass (monolith patch)
-    bool outputDepth;                   //< R3D_End copies the scene depth into the target (local patch 24)
+    bool depthPrepass;                  //< Depth-only pre-pass before the geometry pass
+    bool outputDepth;                   //< R3D_End copies the scene depth into the target
     TextureFilter textureFilter;        //< Default texture filter for model loading
     TextureWrap textureWrap;            //< Default texture wrap for material map loading
-    bool textureCompression;            //< Textures loaded from now on are stored as BC7 (local patch 61)
+    bool textureCompression;            //< Textures loaded from now on are stored as BC7
     Matrix matCubeViews[6];             //< Pre-computed view matrices for cubemap faces
     r3d_hint_t hints[R3D_HINT_COUNT];   //< User-configurable hints, resolved at R3D_Init()
     r3d_stack_t* stack;                 //< Main thread stack allocator

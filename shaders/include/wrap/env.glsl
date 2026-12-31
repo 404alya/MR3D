@@ -10,7 +10,7 @@
 #include "../lib/ibl.glsl"
 #include "../lib/probe_box.glsl"
 
-// The split-sum BRDF table. Local patch 38: a WebGL variant without a texture unit left for it
+// The split-sum BRDF table. A WebGL variant without a texture unit left for it
 // (forward_brdf_define in r3d_shader.c) uses Karis' fit of the same function ("Physically Based
 // Shading on Mobile")
 #ifndef R3D_NO_BRDF_LUT
@@ -48,7 +48,7 @@ vec4 E_SampleReflectionProbe(E_Probe probe, float roughness, vec3 P, vec3 N, vec
     return vec4(prefilter * weight, weight);
 }
 
-// Local patch 64: a reflection probe with a box. Its weight is 1 inside the box and falls to 0 over `fade`
+// A reflection probe with a box. Its weight is 1 inside the box and falls to 0 over `fade`
 // outside it. The reflected ray is followed to the probe's walls and the picture is read toward that point,
 // so what is on the walls shows where it is
 vec4 E_SampleProbeBox(E_ProbeBox probe, float roughness, vec3 P, vec3 R)
@@ -69,7 +69,7 @@ vec4 E_SampleProbeBox(E_ProbeBox probe, float roughness, vec3 P, vec3 R)
     return vec4(CubeArrayTextureLod(uPrefilterTex, vec4(dir, probe.eye.w), level).rgb * weight, weight);
 }
 
-// Local patch 64: NO_PROBE_BOXES is the program for scenes without box probes, which cost it nothing
+// NO_PROBE_BOXES is the program for scenes without box probes, which cost it nothing
 #ifdef NO_PROBE_BOXES
 #define E_PREFILTER_BASE 0
 #else
@@ -130,7 +130,7 @@ void E_ComputeAmbientAndProbes(inout vec3 outDiff, inout vec3 outSpec, vec3 kD, 
     spec.rgb *= IBL_GetSpecularOcclusion(NoV, occlusion, roughness);
 
 #ifndef NO_PROBE_BOXES
-    // Local patch 64: box probes in front of all of it
+    // Box probes in front of all of it
     if (uNumProbeBoxes > 0)
     {
         vec4 box = vec4(0.0);

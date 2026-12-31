@@ -1,6 +1,6 @@
-/* fogbank.glsl -- The fog banks in front of a surface drawn after them (local patch 62)
+/* fogbank.glsl -- The fog banks in front of a surface drawn after them
  *
- * Local monolith patch 62 (see patches.md). The scene behind a blended surface already carries the
+ * The scene behind a blended surface already carries the
  * whole bank, so the surface takes the part in front of itself on its own colour.
  */
 

@@ -52,7 +52,7 @@ const ivec2 OFFSETS[8] = ivec2[8](
     ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1)
 );
 
-// Local patch 67: not a float array, which the compiler of some Mali phones refuses (S0032)
+// Not a float array, which the compiler of some Mali phones refuses (S0032)
 // 0.0625 for the corners, 0.125 for the sides
 float Weight(int i)
 {

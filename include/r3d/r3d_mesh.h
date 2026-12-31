@@ -72,7 +72,7 @@ typedef struct R3D_Mesh {
 
 /**
  * @brief A part of a mesh's indices: `count` of them from `offset` on (counted from the mesh's first index;
- * local patch 59, R3D_DrawMeshRuns).
+ * R3D_DrawMeshRuns).
  */
 typedef struct R3D_IndexRun {
     int offset;
@@ -98,7 +98,7 @@ extern "C" {
 R3DAPI R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const BoundingBox* aabb);
 
 /**
- * @brief Makes room for meshes about to be loaded (local patch 57).
+ * @brief Makes room for meshes about to be loaded.
  * @param vertexCount Vertices of all those meshes together.
  * @param indexCount Indices of all those meshes together.
  * @note Optional: without it the shared buffers grow (a copy of all their data) as the meshes come.
@@ -106,7 +106,7 @@ R3DAPI R3D_Mesh R3D_LoadMesh(R3D_PrimitiveType type, R3D_MeshData data, const Bo
 R3DAPI void R3D_ReserveMeshBuffers(int vertexCount, int indexCount);
 
 /**
- * @brief Triangles over the vertices of meshes that are already loaded (local patch 58).
+ * @brief Triangles over the vertices of meshes that are already loaded.
  *
  * `indices` count from the start of the shared vertex buffer: vertex v of a mesh is
  * `mesh.vertexOffset + v`. The mesh owns its indices, not the vertices: the meshes it was made from

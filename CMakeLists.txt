@@ -8,7 +8,7 @@ project(r3d VERSION 0.11.0 LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS OFF)
 if(EMSCRIPTEN)
-    # Local patch 38: EM_ASM (raylib's web platform) and fseeko (assimp's unzip) need gnu11
+    # EM_ASM (raylib's web platform) and fseeko (assimp's unzip) need gnu11
     set(CMAKE_C_EXTENSIONS ON)
 endif()
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -39,7 +39,7 @@ option(R3D_ASSIMP_VENDORED "Use vendored assimp from submodule" OFF)
 option(R3D_SUPPORT_ASSIMP "Build with Assimp importer support" ON)
 option(R3D_BUILD_EXAMPLES "Build the examples" ${R3D_IS_MAIN})
 option(R3D_BUILD_DOCS "Build the doxygen documentation" OFF)
-option(R3D_GPU_PROFILER "Compile in the per-pass GPU timer queries (local patch, see patches.md)" OFF)
+option(R3D_GPU_PROFILER "Compile in the per-pass GPU timer queries" OFF)
 
 # ========================================
 # Output Directories
@@ -308,7 +308,7 @@ add_library(${PROJECT_NAME}
 # ========================================
 
 if(EMSCRIPTEN)
-    set(R3D_WEB_SHADERS "${R3D_ROOT_PATH}/shaders/generic/es_prelude.glsl")     # local patch 38
+    set(R3D_WEB_SHADERS "${R3D_ROOT_PATH}/shaders/generic/es_prelude.glsl")
 endif()
 
 embed_shaders(${PROJECT_NAME}
@@ -398,7 +398,7 @@ embed_assets(${PROJECT_NAME}
 # Include Directories
 # ========================================
 
-# Local patch 38: a web build takes OpenGL from Emscripten (OpenGL ES 3.0 = WebGL 2)
+# A web build takes OpenGL from Emscripten (OpenGL ES 3.0 = WebGL 2)
 if(EMSCRIPTEN)
     set(R3D_GL_INCLUDE_DIR "${R3D_ROOT_PATH}/external/gles")
 else()
@@ -451,7 +451,7 @@ if(CMAKE_VERSION VERSION_GREATER 3.12)
     set_property(TARGET ${PROJECT_NAME} PROPERTY C_STANDARD 11)
 endif()
 
-# Local patch (see patches.md): per-pass GPU profiler, see include/r3d/r3d_profiler.h
+# Per-pass GPU profiler, see include/r3d/r3d_profiler.h
 if(R3D_GPU_PROFILER)
     target_compile_definitions(${PROJECT_NAME} PRIVATE R3D_GPU_PROFILER)
 endif()

@@ -267,9 +267,9 @@ typedef struct R3D_Material {
     R3D_BlendMode blendMode;                ///< Blend mode (default: MIX)
     R3D_CullMode cullMode;                  ///< Face culling mode (default: BACK)
     bool unlit;                             ///< If true, material does not participate in lighting (default: false)
-    bool noDepthPrepass;                    ///< If true, never drawn in the depth pre-pass: one shading draw, depth-tested normally (default: false) (local patch 28)
+    bool noDepthPrepass;                    ///< If true, never drawn in the depth pre-pass: one shading draw, depth-tested normally (default: false)
 
-    float fadeStart;                        ///< Distance from the camera in metres where the draw starts to fade out (local patch 58, see fadeEnd)
+    float fadeStart;                        ///< Distance from the camera in metres where the draw starts to fade out (see fadeEnd)
     float fadeEnd;                          ///< Distance where nothing is left of it; no fade while this is not above fadeStart (default: 0, none).
                                             ///< Opaque draws dissolve by a fixed pixel pattern, blended ones by their alpha
 

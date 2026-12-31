@@ -12,7 +12,7 @@
 // Extensions
 // ================================
 
-#ifndef GL_ES   // (local patch 38: the ES prelude has the extensions)
+#ifndef GL_ES   // (the ES prelude has the extensions)
 #extension GL_ARB_texture_cube_map_array : enable
 #endif
 
@@ -56,7 +56,7 @@ uniform CubeArray uIrradianceTex;
 uniform CubeArray uPrefilterTex;
 uniform sampler2D uBrdfLutTex;
 
-// Local patch 11: baked world-space occlusion (R3D_SetWorldOcclusion)
+// Baked world-space occlusion (R3D_SetWorldOcclusion)
 uniform sampler3D uWorldAoTex;      //< signed distance to the nearest surface, encoded in [0, 1]
 uniform bool uWorldAoEnabled;
 uniform vec3 uWorldAoMin;           //< volume corner (world)
@@ -64,19 +64,19 @@ uniform vec3 uWorldAoInvExtent;     //< 1 / volume size
 uniform vec2 uWorldAoDecode;        //< distance (m) = value * x + y
 uniform float uWorldAoIntensity;
 
-// Local patch 52: baked sky visibility (R3D_SetSkyVisibility)
+// Baked sky visibility (R3D_SetSkyVisibility)
 uniform sampler3D uSkyVisTex;       //< r: how much sky a voxel sees, 0 (none) to 1 (open sky)
                                     //  g, b: the low and high byte of its edge word (uSkyEdgeEnabled)
 uniform bool uSkyVisEnabled;
 uniform vec3 uSkyVisMin;            //< volume corner (world)
 uniform vec3 uSkyVisInvExtent;      //< 1 / volume size
 uniform vec3 uSkyVisParams;         //< offset along the normal (m: one voxel), floor, 1 / full
-uniform bool uSkyEdgeEnabled;       //< local patch 53: the edge words are there: per voxel where geometry cuts the
+uniform bool uSkyEdgeEnabled;       //< The edge words are there: per voxel where geometry cuts the
                                     //  segments to its +x, +y, +z neighbours' centres (5 bits each, 0 = not cut).
-                                    //  Local patch 66: in uSkyVisTex, not in a texture of their own (this pass
+                                    //  In uSkyVisTex, not in a texture of their own (this pass
                                     //  has 16 samplers, the most a web browser on a Mac allows)
 
-// Local patch 25: the sun (the first visible directional light, in uLight) is lit here, not
+// The sun (the first visible directional light, in uLight) is lit here, not
 // in the lights pass, which saves its G-buffer read and its blend into both targets
 uniform sampler2DArrayShadow uShadowDirTex;
 uniform sampler2DArrayShadow uShadowSpotTex;    //< unused, for wrap/light.glsl
@@ -84,12 +84,12 @@ uniform CubeArrayShadow uShadowOmniTex;  //< unused, for wrap/light.glsl
 uniform sampler2DArray uShadowDirMinMaxTex;     //< RG = min/max depth per 16x16 texels
 uniform bool uSunEnabled;
 uniform bool uSunMinMax;                        //< uShadowDirMinMaxTex is valid
-uniform mat4 uSunFarViewProj;                   //< local patch 50: the sun's far map (uSunFar.w >= 0)
+uniform mat4 uSunFarViewProj;                   //< The sun's far map (uSunFar.w >= 0)
 uniform vec4 uSunFar;                           //< depth bias, slope bias, softness (uv), layer (-1: none)
-uniform float uSunFarFogDist;                   //< local patch 51: no sun shadow past it (the fog hides it)
-uniform float uSunNormalOffset;                 //< local patch 54: the sun shadow is looked up this far out along N (m)
+uniform float uSunFarFogDist;                   //< No sun shadow past it (the fog hides it)
+uniform float uSunNormalOffset;                 //< The sun shadow is looked up this far out along N (m)
 
-// Local patch 26: without SSR this pass also does compose.frag's work (scene = radiance +
+// Without SSR this pass also does compose.frag's work (scene = radiance +
 // specular): it reads the two targets (emission and the lights pass) and writes the scene
 uniform sampler2D uRadianceTex;
 uniform sampler2D uSpecularTex;
@@ -105,12 +105,12 @@ uniform bool uCompose;
 // The sun's min/max early-out runs where uSunMinMax says so (see wrap/light.glsl)
 #define L_SHADOW_DIR_MINMAX
 #define L_SUN_MINMAX_ON uSunMinMax
-// Local patch 50: the sun's far map takes over past its range (L_SampleShadowDir)
+// The sun's far map takes over past its range (L_SampleShadowDir)
 #define L_SUN_FAR
 #include <wrap/light.glsl>
 
 // ================================
-// World-space occlusion (local patch 11)
+// World-space occlusion
 // ================================
 
 // Distance-field ambient occlusion: how far the surface is from other surfaces at a few
@@ -120,7 +120,7 @@ uniform bool uCompose;
 // changes when the camera turns, and it sees occluders that are off screen.
 float WorldOcclusion(vec3 P, vec3 N)
 {
-    const vec4 H = vec4(0.15, 0.4, 0.9, 1.8);     // and 3.2 (local patch 67: not a float array, see lib/cube_array.glsl)
+    const vec4 H = vec4(0.15, 0.4, 0.9, 1.8);     // and 3.2 (not a float array, see lib/cube_array.glsl)
 
     vec3 uvw = (P - uWorldAoMin) * uWorldAoInvExtent;
     vec3 edge = min(uvw, 1.0 - uvw);
@@ -143,10 +143,10 @@ float WorldOcclusion(vec3 P, vec3 N)
 }
 
 // ================================
-// Sky visibility (local patch 52)
+// Sky visibility
 // ================================
 
-// Local patch 53: the volume at uvw like a trilinear read, but each of the 8 voxels is weighted by
+// The volume at uvw like a trilinear read, but each of the 8 voxels is weighted by
 // how little geometry separates it from the point read. Per axis, the 4 voxel edges along it that
 // geometry cuts (bilinear weights over the other two axes) shut out the voxels on the far side of
 // the cut from the point; the rest are renormalised. A wall or a ceiling thinner than a voxel that
@@ -224,11 +224,11 @@ float SkyVisibility(vec3 P, vec3 N)
 }
 
 // ================================
-// Sun (local patch 25)
+// Sun
 // ================================
 
 // The directional path of lighting.frag, unchanged (its own NoV, the unmodified ORM). Local
-// patch 47: the shadow is returned apart (shadowValid 1 where it was looked up), unapplied,
+// The shadow is returned apart (shadowValid 1 where it was looked up), unapplied,
 // for main() to take its quad mean in uniform control flow
 void SunLight(vec3 P, vec3 N, vec3 albedo, vec4 orm, out vec3 diffOut, out vec3 specOut, out float shadowOut, out float shadowValid)
 {
@@ -262,7 +262,7 @@ void SunLight(vec3 P, vec3 N, vec3 albedo, vec4 orm, out vec3 diffOut, out vec3 
     {
         mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
         float eyeDist = length(P - uView.position);
-        // Local patch 54: looked up uSunNormalOffset out along the normal (0: at P, as R3D does)
+        // Looked up uSunNormalOffset out along the normal (0: at P, as R3D does)
         shadowOut = L_SampleShadowDir(uLight, P + N * uSunNormalOffset, eyeDist, eyeDist, NoL, diskRot);
         shadowValid = 1.0;
     }
@@ -342,7 +342,7 @@ void main()
         orm.x *= WorldOcclusion(P, N);
     }
 
-    float sky = 1.0;    // (apart from the rest: local patch 64)
+    float sky = 1.0;    // (apart from the rest, for the probes)
     if (uSkyVisEnabled)
     {
         sky = SkyVisibility(P, N);
@@ -357,7 +357,7 @@ void main()
 
     if (uCompose)
     {
-        // Local patch 26: compose.frag without SSR (its mix with a blank SSR is the specular)
+        // Compose.frag without SSR (its mix with a blank SSR is the specular)
         vec3 radiance = texelFetch(uRadianceTex, pixCoord, 0).rgb + outDiff;
         vec3 specular = texelFetch(uSpecularTex, pixCoord, 0).rgb + outSpec;
         FragRadiance = vec4(radiance + specular, 1.0);

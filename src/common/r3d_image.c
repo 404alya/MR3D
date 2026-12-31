@@ -21,7 +21,7 @@
 #include "../common/r3d_helper.h"
 #include "../r3d_core_state.h"
 
-// The smallest side worth compressing: below it a texture takes under 100 KB (local patch 61)
+// The smallest side worth compressing: below it a texture takes under 100 KB
 #define BC7_MIN_SIZE 128
 
 // ========================================
@@ -243,7 +243,7 @@ Texture2D r3d_image_upload(const Image* image, TextureWrap wrap, TextureFilter f
     bool mipmaps = image->mipmaps == 1 && filter >= TEXTURE_FILTER_TRILINEAR;
     upload_levels(image, isColor, mipmaps);
 
-    // Local patch 61: the finished levels, compressed into a texture that takes this one's place
+    // The finished levels, compressed into a texture that takes this one's place
     if (R3D.textureCompression && filter != TEXTURE_FILTER_POINT
         && (image->format == RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8 || image->format == RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
         && image->width >= BC7_MIN_SIZE && image->height >= BC7_MIN_SIZE)
@@ -316,7 +316,7 @@ static bool has_bc7(void)
 #endif
 
 /*
- * Local patch 61: a BC7 copy of the first `levels` levels of a texture, compressed on the GPU: each level
+ * A BC7 copy of the first `levels` levels of a texture, compressed on the GPU: each level
  * is drawn into an RGBA32UI target with one texel per 4x4 block (texture_bc7.frag), read into a pixel
  * buffer and uploaded from it, so no pixel passes through the CPU. Wrap and filter are left to the caller.
  * Returns 0 when the GPU can't (the caller keeps the source).
@@ -575,7 +575,7 @@ void get_texture_format(int format, bool isColor, GLenum* glInternalFormat, GLen
 }
 
 #ifdef R3D_WEB
-// Local patch 38: WebGL 2 has no texture swizzle (set_texture_swizzle), and can't make the
+// WebGL 2 has no texture swizzle (set_texture_swizzle), and can't make the
 // smaller levels of GL_SRGB8: 8-bit images with one to three channels are stored as RGBA
 static uint8_t* expand_to_rgba(const uint8_t* data, int count, int format)
 {
@@ -637,7 +637,7 @@ void upload_texture_mipmap(const uint8_t *data, int width, int height, int level
 void set_texture_swizzle(int format)
 {
 #ifdef R3D_WEB
-    R3D_UNUSED(format);     // (local patch 38: expand_to_rgba)
+    R3D_UNUSED(format);     // (expand_to_rgba)
 #else
     static const GLint grayscale[]  = {GL_RED, GL_RED, GL_RED, GL_ONE};
     static const GLint gray_alpha[] = {GL_RED, GL_RED, GL_RED, GL_GREEN};

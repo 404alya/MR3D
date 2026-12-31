@@ -20,7 +20,7 @@
 
 smooth in vec3 vPosition;       //< For custom shaders
 #ifdef R3D_NO_DEPTH_CLAMP
-smooth in vec2 vClampDepth;     // (local patch 38, see scene.vert)
+smooth in vec2 vClampDepth;     // (see scene.vert)
 #endif
 smooth in vec2 vTexCoord;
 smooth in vec4 vColor;

@@ -1,6 +1,4 @@
-/* fogbank_compose.frag -- Blends the marched fog banks over the scene (local patch 62)
- *
- * Local monolith patch 62 (see patches.md).
+/* fogbank_compose.frag -- Blends the marched fog banks over the scene
  */
 
 #version 330 core

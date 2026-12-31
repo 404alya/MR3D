@@ -14,15 +14,15 @@
 
 #include "../common/r3d_helper.h"
 #include "../r3d_core_state.h"
-#include "./r3d_driver.h"   // r3d_driver_check_ext (local patch 38)
-#include "./r3d_target.h"   // r3d_target_max_count (local patch 67)
+#include "./r3d_driver.h"   // r3d_driver_check_ext
+#include "./r3d_target.h"   // r3d_target_max_count
 
 // ========================================
 // SHADER CODE INCLUDES
 // ========================================
 
 #ifdef R3D_WEB
-#   include <shaders/es_prelude.glsl.h>     // (local patch 38)
+#   include <shaders/es_prelude.glsl.h>     //
 #endif
 #include <shaders/color.frag.h>
 #include <shaders/screen.vert.h>
@@ -225,7 +225,7 @@ static void set_custom_samplers(GLuint id, r3d_shader_custom_t* custom);
 // SHADER COMPLING / LINKING FUNCTIONS
 // ========================================
 
-// Local patch 44: the defines every shader gets after its #version line, from init hints:
+// The defines every shader gets after its #version line, from init hints:
 // R3D_SUN_WIDE_TAPS, the taps of a wide sun cascade (R3D_HINT_SHADOW_DIR_WIDE_TAPS; 0 for 8:
 // the plain filter, include/wrap/light.glsl)
 static const char* hint_defines(void)
@@ -247,21 +247,21 @@ static GLuint compile_shader(const char* source, GLenum shaderType)
     }
 
 #ifdef R3D_WEB
-    // Local patch 38: the shaders are written for "#version 330 core"; WebGL gets the ES
+    // The shaders are written for "#version 330 core"; WebGL gets the ES
     // prelude (shaders/generic/es_prelude.glsl) in place of that line
     const char* body = strchr(source, '\n');
     const char* sources[6] = {
         ES_PRELUDE_GLSL,
         r3d_driver_check_ext("GL_EXT_depth_clamp") ? "" : "\n#define R3D_NO_DEPTH_CLAMP",
         r3d_driver_check_ext("GL_WEBGL_blend_func_extended") ? "\n#define R3D_DUAL_SOURCE" : "",
-        hint_defines(),     // (local patch 44)
-        r3d_target_max_count() < 6 ? "\n#define R3D_FOUR_TARGETS" : "",    // (local patch 67)
+        hint_defines(),     //
+        r3d_target_max_count() < 6 ? "\n#define R3D_FOUR_TARGETS" : "",    //
         body ? body : ""
     };
     glShaderSource(shader, 6, sources, NULL);
 #else
-    // Local patch 44: the hint defines go right after the #version line (it must come first).
-    // Local patch 47: so does the fine-derivative extension (the sun shadow's quad mean needs
+    // The hint defines go right after the #version line (it must come first).
+    // So does the fine-derivative extension (the sun shadow's quad mean needs
     // dFdxFine; a driver without it only warns, and light.glsl falls back to dFdx; R3D_DERIVATIVE_CONTROL
     // says the line is there, so a checker that compiles the file alone takes dFdx too)
     const char* body = strchr(source, '\n');
@@ -314,7 +314,7 @@ static GLuint link_shader(GLuint vertShader, GLuint fragShader)
     glDetachShader(program, fragShader);
 
 #ifdef R3D_WEB
-    // Local patch 38: in GLSL ES a std140 block a shader declares but never reads is active too,
+    // In GLSL ES a std140 block a shader declares but never reads is active too,
     // and on its default slot 0 it meets the (smaller) frame block: every block gets its own slot
     static const struct { const char* name; GLuint slot; } BLOCKS[] = {
         { "FrameBlock", R3D_SHADER_BLOCK_SLOT_FRAME },
@@ -403,7 +403,7 @@ bool r3d_shader_load_prepare_denoiser_sparse(r3d_shader_custom_t* custom)
     return true;
 }
 
-// Monolith patch 48: SSAO's blur (ssao_blur.frag); its sharpness values are constants there
+// SSAO's blur (ssao_blur.frag); its sharpness values are constants there
 bool r3d_shader_load_prepare_ssao_blur(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
@@ -610,7 +610,7 @@ bool r3d_shader_load_prepare_ssgi(r3d_shader_custom_t* custom)
     return true;
 }
 
-// boxes: 1 the program that knows the box probes (local patch 64)
+// boxes: 1 the program that knows the box probes
 static bool load_prepare_ssr(int boxes)
 {
     char defNumIlluminationProbes[32] = {0};
@@ -906,7 +906,7 @@ bool r3d_shader_load_prepare_cubemap_irradiance(r3d_shader_custom_t* custom)
     return true;
 }
 
-// Local patch 64: a rendered frame becomes a face of a box probe
+// A rendered frame becomes a face of a box probe
 bool r3d_shader_load_prepare_probe_face(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
@@ -1003,9 +1003,9 @@ bool r3d_shader_load_prepare_cubemap_custom_sky(r3d_shader_custom_t* custom)
     return true;
 }
 
-// Monolith patch: `prepass` builds the depth pre-pass variant (see geometry.frag).
+// `prepass` builds the depth pre-pass variant (see geometry.frag).
 // Its vertex shader is the same source with the same defines as the base variant.
-// Local patch 58: `fade` builds the one that dissolves over a distance band (never with `prepass`).
+// `fade` builds the one that dissolves over a distance band (never with `prepass`).
 static bool load_scene_geometry(r3d_shader_custom_t* custom, bool prepass, bool fade)
 {
     const char* VS_DEFINES[] = {"STAGE_VERT", "GEOMETRY"};
@@ -1088,7 +1088,7 @@ bool r3d_shader_load_scene_geometry_fade(r3d_shader_custom_t* custom)
     return load_scene_geometry(custom, false, true);
 }
 
-// Local patch 38: forward.frag reads up to 13 textures besides the material's own samplers, and
+// Forward.frag reads up to 13 textures besides the material's own samplers, and
 // WebGL 2 guarantees 16 per fragment shader. Where a material's four don't fit, its variant
 // computes the BRDF table's two values instead (env.glsl). NULL: nothing to define.
 static const char* forward_brdf_define(const r3d_shader_custom_t* custom, int samplers)
@@ -1108,7 +1108,7 @@ static const char* forward_brdf_define(const r3d_shader_custom_t* custom, int sa
     return NULL;
 }
 
-// Local patch 62: whether a material's own samplers leave room for the fog banks' two (WebGL: the 13
+// Whether a material's own samplers leave room for the fog banks' two (WebGL: the 13
 // above without the BRDF table, plus two). One that has too many stays without the banks' fog.
 static bool forward_banks_fit(const r3d_shader_custom_t* custom)
 {
@@ -1127,7 +1127,7 @@ static bool forward_banks_fit(const r3d_shader_custom_t* custom)
 #endif
 }
 
-// Local patch 62: `banks` builds the variant that takes on the fog banks in front of the surface
+// `banks` builds the variant that takes on the fog banks in front of the surface
 static bool load_scene_forward(r3d_shader_custom_t* custom, bool banks)
 {
     bool fog = banks && forward_banks_fit(custom);
@@ -1202,7 +1202,7 @@ static bool load_scene_forward(r3d_shader_custom_t* custom, bool banks)
     SET_SAMPLER(forward, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
     SET_SAMPLER(forward, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
     SET_SAMPLER(forward, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
-    SET_SAMPLER(forward, uShadowOmniTex1, R3D_SHADER_SAMPLER_SHADOW_OMNI_1);   // local patch 34
+    SET_SAMPLER(forward, uShadowOmniTex1, R3D_SHADER_SAMPLER_SHADOW_OMNI_1);
     SET_SAMPLER(forward, uShadowOmniTex2, R3D_SHADER_SAMPLER_SHADOW_OMNI_2);
     SET_SAMPLER(forward, uShadowOmniTex3, R3D_SHADER_SAMPLER_SHADOW_OMNI_3);
     SET_SAMPLER(forward, uIrradianceTex, R3D_SHADER_SAMPLER_IBL_IRRADIANCE);
@@ -1232,7 +1232,7 @@ bool r3d_shader_load_scene_forward_banks(r3d_shader_custom_t* custom)
     return load_scene_forward(custom, true);
 }
 
-static bool load_scene_unlit(r3d_shader_custom_t *custom, bool banks)   // (banks: local patch 62)
+static bool load_scene_unlit(r3d_shader_custom_t *custom, bool banks)   // (banks: read the fog banks)
 {
     const char* VS_DEFINES[] = {"STAGE_VERT", "UNLIT"};
     const char* FS_DEFINES[] = {"STAGE_FRAG", "UNLIT", "FOG_BANKS"};
@@ -1512,7 +1512,7 @@ bool r3d_shader_load_scene_probe_forward(r3d_shader_custom_t* custom)
     SET_SAMPLER(probeForward, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
     SET_SAMPLER(probeForward, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
     SET_SAMPLER(probeForward, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
-    SET_SAMPLER(probeForward, uShadowOmniTex1, R3D_SHADER_SAMPLER_SHADOW_OMNI_1);   // local patch 34
+    SET_SAMPLER(probeForward, uShadowOmniTex1, R3D_SHADER_SAMPLER_SHADOW_OMNI_1);
     SET_SAMPLER(probeForward, uShadowOmniTex2, R3D_SHADER_SAMPLER_SHADOW_OMNI_2);
     SET_SAMPLER(probeForward, uShadowOmniTex3, R3D_SHADER_SAMPLER_SHADOW_OMNI_3);
     SET_SAMPLER(probeForward, uIrradianceTex, R3D_SHADER_SAMPLER_IBL_IRRADIANCE);
@@ -1645,7 +1645,7 @@ bool r3d_shader_load_scene_decal(r3d_shader_custom_t* custom)
     return true;
 }
 
-// boxes: 1 the program that knows the box probes (local patch 64)
+// boxes: 1 the program that knows the box probes
 static bool load_deferred_ambient(int boxes)
 {
     char defNumIlluminationProbes[32] = {0};
@@ -1669,7 +1669,7 @@ static bool load_deferred_ambient(int boxes)
     SET_UNIFORM_BUFFER(ambient, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(ambient, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
     SET_UNIFORM_BUFFER(ambient, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
-    SET_UNIFORM_BUFFER(ambient, LightBlock, R3D_SHADER_BLOCK_SLOT_LIGHT);   // local patch 25
+    SET_UNIFORM_BUFFER(ambient, LightBlock, R3D_SHADER_BLOCK_SLOT_LIGHT);
 
     USE_SHADER(ambient);
 
@@ -1686,21 +1686,21 @@ static bool load_deferred_ambient(int boxes)
     SET_SAMPLER(ambient, uBrdfLutTex, R3D_SHADER_SAMPLER_IBL_BRDF_LUT);
 
     SET_SAMPLER(ambient, uWorldAoTex, R3D_SHADER_SAMPLER_WORLD_AO);
-    SET_SAMPLER(ambient, uSkyVisTex, R3D_SHADER_SAMPLER_SKY_VIS);    // local patch 52
+    SET_SAMPLER(ambient, uSkyVisTex, R3D_SHADER_SAMPLER_SKY_VIS);
 
-    // Local patch 25: the sun
+    // The sun
     SET_SAMPLER(ambient, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
     SET_SAMPLER(ambient, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
     SET_SAMPLER(ambient, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
     SET_SAMPLER(ambient, uShadowDirMinMaxTex, R3D_SHADER_SAMPLER_SHADOW_DIR_MINMAX);
     GET_LOCATION(ambient, uSunEnabled);
     GET_LOCATION(ambient, uSunMinMax);
-    GET_LOCATION(ambient, uSunFarViewProj);     // local patch 50
+    GET_LOCATION(ambient, uSunFarViewProj);
     GET_LOCATION(ambient, uSunFar);
-    GET_LOCATION(ambient, uSunFarFogDist);      // local patch 51
-    GET_LOCATION(ambient, uSunNormalOffset);    // local patch 54
+    GET_LOCATION(ambient, uSunFarFogDist);
+    GET_LOCATION(ambient, uSunNormalOffset);
 
-    // Local patch 26: compose fused
+    // Compose fused
     SET_SAMPLER(ambient, uRadianceTex, R3D_SHADER_SAMPLER_BUFFER_RADIANCE);
     SET_SAMPLER(ambient, uSpecularTex, R3D_SHADER_SAMPLER_BUFFER_SPECULAR);
     GET_LOCATION(ambient, uCompose);
@@ -1709,11 +1709,11 @@ static bool load_deferred_ambient(int boxes)
     GET_LOCATION(ambient, uWorldAoInvExtent);
     GET_LOCATION(ambient, uWorldAoDecode);
     GET_LOCATION(ambient, uWorldAoIntensity);
-    GET_LOCATION(ambient, uSkyVisEnabled);      // local patch 52
+    GET_LOCATION(ambient, uSkyVisEnabled);
     GET_LOCATION(ambient, uSkyVisMin);
     GET_LOCATION(ambient, uSkyVisInvExtent);
     GET_LOCATION(ambient, uSkyVisParams);
-    GET_LOCATION(ambient, uSkyEdgeEnabled);     // local patch 53
+    GET_LOCATION(ambient, uSkyEdgeEnabled);
 
     return true;
 }
@@ -1730,7 +1730,7 @@ bool r3d_shader_load_deferred_ambient_boxes(r3d_shader_custom_t* custom)
     return load_deferred_ambient(1);
 }
 
-// The blocks and samplers of a loaded lights pass program (local patch 31: two variants)
+// The blocks and samplers of a loaded lights pass program (two variants)
 static void lighting_setup(r3d_shader_deferred_lighting_t* lighting)
 {
     SET_UNIFORM_BUFFER(lighting, LightBlock, R3D_SHADER_BLOCK_SLOT_LIGHT);
@@ -1759,7 +1759,7 @@ bool r3d_shader_load_deferred_lighting(r3d_shader_custom_t* custom)
     return true;
 }
 
-// Local patch 31: the lights pass program that discards unlit pixels
+// The lights pass program that discards unlit pixels
 bool r3d_shader_load_deferred_lighting_discard(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
@@ -1779,7 +1779,7 @@ bool r3d_shader_load_deferred_lighting_discard(r3d_shader_custom_t* custom)
     return true;
 }
 
-// Local patch 23: the cube shape transformed into a light's box; draws only into the stencil
+// The cube shape transformed into a light's box; draws only into the stencil
 bool r3d_shader_load_deferred_light_volume(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
@@ -1800,7 +1800,7 @@ bool r3d_shader_load_deferred_compose(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_deferred_compose_t, deferred, compose);
     LOAD_SHADER(compose, SCREEN_VERT, COMPOSE_FRAG);
 
-    SET_UNIFORM_BUFFER(compose, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);     // (local patch 64)
+    SET_UNIFORM_BUFFER(compose, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);     //
 
     GET_LOCATION(compose, uSsrNumLevels);
     GET_LOCATION(compose, uProbeBoxes);
@@ -1885,12 +1885,12 @@ bool r3d_shader_load_deferred_vfog_compose(r3d_shader_custom_t* custom)
     DECL_SHADER(r3d_shader_deferred_vfog_compose_t, deferred, vfogCompose);
     LOAD_SHADER(vfogCompose, SCREEN_VERT, VFOG_COMPOSE_FRAG);
 
-    SET_UNIFORM_BUFFER(vfogCompose, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);   // local patch 24
+    SET_UNIFORM_BUFFER(vfogCompose, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
     SET_UNIFORM_BUFFER(vfogCompose, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
 
     USE_SHADER(vfogCompose);
 #ifdef R3D_WEB
-    GET_LOCATION(vfogCompose, uFactorPass);     // (local patch 38: -1 with dual-source blending)
+    GET_LOCATION(vfogCompose, uFactorPass);     // (-1 with dual-source blending)
 #endif
     SET_SAMPLER(vfogCompose, uRadianceTex, R3D_SHADER_SAMPLER_BUFFER_VFOG_RAD);
     SET_SAMPLER(vfogCompose, uDepthTex, R3D_SHADER_SAMPLER_BUFFER_DEPTH);
@@ -1898,7 +1898,7 @@ bool r3d_shader_load_deferred_vfog_compose(r3d_shader_custom_t* custom)
     return true;
 }
 
-// Local patch 62
+
 bool r3d_shader_load_deferred_fogbank(r3d_shader_custom_t* custom)
 {
     R3D_UNUSED(custom);
@@ -2285,7 +2285,7 @@ bool r3d_shader_load_blit_down_pdss(r3d_shader_custom_t* custom)
 // MODULE FUNCTIONS
 // ========================================
 
-// Local patch 38: a std140 block's size is a multiple of 16 bytes, its C struct's need not be;
+// A std140 block's size is a multiple of 16 bytes, its C struct's need not be;
 // WebGL refuses to draw with a buffer smaller than the block. (The desktop keeps the
 // struct's size.)
 static int uniform_block_storage(int size)
@@ -2307,7 +2307,7 @@ bool r3d_shader_init(void)
         glBindBuffer(GL_UNIFORM_BUFFER, R3D_MOD_SHADER.uniformBuffers[i]);
         glBufferData(GL_UNIFORM_BUFFER, uniform_block_storage(R3D_SHADER_BLOCK_SIZES[i]), NULL, GL_DYNAMIC_DRAW);
 #ifdef R3D_WEB
-        // Local patch 38: WebGL refuses a draw whose blocks have no buffer, and a sky is generated
+        // WebGL refuses a draw whose blocks have no buffer, and a sky is generated
         // before the first frame binds them
         glBindBufferBase(GL_UNIFORM_BUFFER, R3D_SHADER_BLOCK_SLOTS[i], R3D_MOD_SHADER.uniformBuffers[i]);
 #endif
@@ -2401,7 +2401,7 @@ void r3d_shader_quit(void)
 
 #ifdef R3D_WEB
 
-// Local patch 38: WebGL 2 guarantees 32 texture units in total, so samplers that no program
+// WebGL 2 guarantees 32 texture units in total, so samplers that no program
 // uses together share one. Two samplers of one program never share a unit (WebGL refuses two
 // types on one). Units 1 to 10: a material's own, 11 to 19: the arrays, 20 to 31: the G-buffer.
 static const uint8_t WEB_SAMPLER_UNITS[R3D_SHADER_SAMPLER_COUNT] = {
@@ -2437,7 +2437,7 @@ static const uint8_t WEB_SAMPLER_UNITS[R3D_SHADER_SAMPLER_COUNT] = {
     [R3D_SHADER_SAMPLER_SOURCE_2D_0] = 31,
     [R3D_SHADER_SAMPLER_SOURCE_1D_0] = 31,
 
-    // Fog banks (local patch 62): the march reads no material map, the forward pass no AO buffer. Not
+    // Fog banks: the march reads no material map, the forward pass no AO buffer. Not
     // unit 5: the BRDF table is bound there once a frame, and the forward pass after the march reads it
     [R3D_SHADER_SAMPLER_FOG_BANK_DATA] = 3,
     [R3D_SHADER_SAMPLER_FOG_BANK_NOISE] = 2,
@@ -2460,7 +2460,7 @@ static const uint8_t WEB_SAMPLER_UNITS[R3D_SHADER_SAMPLER_COUNT] = {
     // Volumes and the cube capture: other targets of the material units
     [R3D_SHADER_SAMPLER_FOG_SUNVOL] = 1,
     [R3D_SHADER_SAMPLER_WORLD_AO] = 2,
-    [R3D_SHADER_SAMPLER_SKY_VIS] = 4,      // (local patch 52: unit 4 is a material's ORM map, not in the ambient pass)
+    [R3D_SHADER_SAMPLER_SKY_VIS] = 4,      // (unit 4 is a material's ORM map, not in the ambient pass)
     [R3D_SHADER_SAMPLER_SOURCE_CUBE_0] = 3,
 };
 
@@ -2545,7 +2545,7 @@ void r3d_shader_bind_uniform_block(r3d_shader_block_t block)
     }
 }
 
-// Creation counter of custom shaders (local patch 17): heap addresses differ from run to run
+// Creation counter of custom shaders: heap addresses differ from run to run
 // (the GL driver's threads allocate from the same heap), so sorting draws by address made the
 // draw order, and with it coplanar faces and blending, vary between identical runs
 static uint32_t r3d_shader_custom_serial = 0;
@@ -2560,10 +2560,10 @@ r3d_shader_custom_t* r3d_shader_custom_alloc(r3d_shader_custom_kind_t kind)
     uintptr_t programAddress = (uintptr_t)shader + programOffset;
 
     shader->program = (r3d_shader_custom_program_t*)programAddress;
-    shader->kind = kind;                // (local patch 37)
+    shader->kind = kind;                //
     shader->programOwner = true;
     shader->serial = ++r3d_shader_custom_serial;
-    shader->sortKey = shader->serial;   // (local patch 27)
+    shader->sortKey = shader->serial;   //
 
     return shader;
 }
@@ -2573,10 +2573,10 @@ r3d_shader_custom_t* r3d_shader_custom_clone(r3d_shader_custom_t* custom)
     r3d_shader_custom_t* clone = r3d_zalloc(sizeof(r3d_shader_custom_t));
 
     clone->program = custom->program;
-    clone->kind = custom->kind;         // (local patch 37)
+    clone->kind = custom->kind;         //
     clone->programOwner = false;
     clone->serial = ++r3d_shader_custom_serial;
-    clone->sortKey = clone->serial;     // (local patch 27)
+    clone->sortKey = clone->serial;     //
 
     memcpy(clone->data.samplers, custom->data.samplers, sizeof(custom->data.samplers));
 
@@ -2608,7 +2608,7 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
         glDeleteBuffers(1, &custom->data.uniforms.bufferId);
     }
 
-    // Local patch 37: only the union view of this shader's kind. Every view has an id at
+    // Only the union view of this shader's kind. Every view has an id at
     // offset 0, so deleting through all of them deleted that program three times
     // (GL_INVALID_VALUE twice); a smaller view's other bytes are uniform locations
     // under the larger view's fields, never ids to delete
@@ -2770,7 +2770,7 @@ void r3d_shader_invalidate_cache(void)
     glUseProgram(0);
 
 #ifdef R3D_WEB
-    // Local patch 38: by unit and target (r3d_shader_bind_sampler)
+    // By unit and target (r3d_shader_bind_sampler)
     static const GLenum WEB_TARGETS[4] = { GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP };
     for (int unit = 0; unit < R3D_WEB_TEXTURE_UNITS; unit++)
     {

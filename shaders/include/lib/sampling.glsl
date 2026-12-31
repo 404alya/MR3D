@@ -52,7 +52,7 @@ S_UpsampleWeights S_ComputeUpsampleWeights(sampler2D depthTex, vec2 texCoord, fl
     vec4 dd = abs(d - vec4(refDepth));
     w *= exp(-dd * depthSharpness);
 
-    // Monolith patch 48: when every neighbour lies across a depth edge (a pixel beside a
+    // When every neighbour lies across a depth edge (a pixel beside a
     // silhouette whose four low-resolution texels all hold the nearer surface) the weights
     // vanish, and dividing by the old floor of 1e-5 returned almost 0: full occlusion, a dark
     // pixel along the edge that hopped on the 2-pixel grid as the camera moved. Take the

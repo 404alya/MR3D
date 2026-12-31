@@ -31,7 +31,7 @@
 #include "./modules/r3d_render.h"
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_env.h"
-#include "./modules/r3d_fogbank.h"  // (local patch 62)
+#include "./modules/r3d_fogbank.h"  //
 
 // ========================================
 // HELPER MACROS
@@ -43,7 +43,7 @@
 #define IS_MESH_VISIBLE(mesh, cullMask) \
     (R3D_BIT_ANY((cullMask), (mesh).layerMask))
 
-// Local patch 30: a SHADOW_CAST_ONLY_* mesh is not drawn by the camera (nor into probes)
+// A SHADOW_CAST_ONLY_* mesh is not drawn by the camera (nor into probes)
 #define IS_MESH_VISIBLE_CAMERA(mesh) \
     (IS_MESH_VISIBLE((mesh), R3D.viewState.camera.cullMask) && !IS_SHADOW_CAST_ONLY((mesh).shadowCastMode))
 
@@ -55,10 +55,10 @@
 )
 
 #define IS_SHADOW_CAST_ONLY(mode)               \
-    ((SHADOW_CAST_ONLY_MASK & (1 << (mode))) != 0)     //< Local patch 30: was R3D_SHADOW_CAST_ONLY_MASK (undefined)
+    ((SHADOW_CAST_ONLY_MASK & (1 << (mode))) != 0)     //< Was R3D_SHADOW_CAST_ONLY_MASK (undefined)
 
 // ========================================
-// GPU PROFILER (local patch, see patches.md)
+// GPU PROFILER
 // ========================================
 
 // Per-pass GL_TIME_ELAPSED queries around the passes of R3D_End(), plus GL_TIMESTAMP
@@ -221,7 +221,7 @@ static void raster_depth(const r3d_render_call_t* call, const Matrix* viewProj, 
 static void raster_depth_cube(const r3d_render_call_t* call, const Matrix* viewProj, const r3d_light_shadow_job_t* shadowJob);
 static void raster_probe_forward(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
 static void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t* job, int face, bool opaque);
-// How a geometry-pass draw is rasterized (monolith patch: depth pre-pass)
+// How a geometry-pass draw is rasterized (depth pre-pass)
 typedef enum {
     GEOMETRY_RASTER_FULL,       //< Material depth state, full shading (upstream behaviour)
     GEOMETRY_RASTER_DEPTH_ONLY, //< Pre-pass: depth only, the fragment shader returns at once
@@ -305,7 +305,7 @@ void R3D_BeginPro(R3D_View view)
     r3d_fogbank_clear();
 }
 
-// Local patch 64: the face of a box probe that the frame between R3D_BeginProbeFace() and R3D_End() becomes
+// The face of a box probe that the frame between R3D_BeginProbeFace() and R3D_End() becomes
 static struct {
     bool active;
     int layer, face;
@@ -351,7 +351,7 @@ void R3D_End(void)
 {
     PROF_FRAME_BEGIN();
 
-    // Local patch 59: what the camera can't see, for the passes with other views
+    // What the camera can't see, for the passes with other views
     bool otherViews = r3d_light_has_shadow_job() || R3D_MOD_LIGHT.fogSunVol.request.pending || r3d_env_has_any_probe_jobs();
     bool hasLate = !R3D_LIST_EMPTY(R3D_MOD_RENDER.late);
     if (otherViews) r3d_render_late_run();
@@ -387,7 +387,7 @@ void R3D_End(void)
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_SPOT, r3d_light_shadow_map(R3D_LIGHT_SPOT));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI, r3d_light_shadow_map(R3D_LIGHT_OMNI));
-    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI_1, r3d_light_omni_tier_map(1));   // local patch 34
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI_1, r3d_light_omni_tier_map(1));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI_2, r3d_light_omni_tier_map(2));
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI_3, r3d_light_omni_tier_map(3));
 
@@ -407,7 +407,7 @@ void R3D_End(void)
 
     /* --- Cull groups and sort all draw calls before rendering --- */
 
-    // Local patch 59: only the visible calls are sorted (every pass from here on is the camera's). A frame
+    // Only the visible calls are sorted (every pass from here on is the camera's). A frame
     // that shows no opaque draw takes the deferred path all the same when some are queued or left out
     bool hasOpaque = hasLate || r3d_render_has_opaque();
     r3d_render_cull_groups(&R3D.viewState.frustum);
@@ -421,7 +421,7 @@ void R3D_End(void)
     r3d_render_sort_list(R3D_RENDER_LIST_BLEND_INST, R3D.viewState.camera.position, R3D_RENDER_SORT_MATERIAL_ONLY);
     r3d_render_sort_list(R3D_RENDER_LIST_DECAL_INST, R3D.viewState.camera.position, R3D_RENDER_SORT_MATERIAL_ONLY);
 
-    // Local patch 62: the fog banks in view
+    // The fog banks in view
     int bankGroups = r3d_fogbank_prepare(&R3D.viewState.frustum, R3D.viewState.viewProj, R3D.viewState.camera.position);
 
     /* --- Clear all G-Buffer before writing in it --- */
@@ -456,15 +456,15 @@ void R3D_End(void)
         if (ssil || ssgi || ssr || vfog || dof || bankGroups > 0)
         {
             PROF_BEGIN(R3D_PROFILER_PYRAMID);
-            // Monolith patch 10: only SSR reads the whole depth pyramid (SSGI, the fog and DoF
+            // Only SSR reads the whole depth pyramid (SSGI, the fog and DoF
             // use levels 0 and 1), so without SSR the pyramid stops at the last level SSIL
-            // reads (patch 32: 1 + R3D_TARGET_AO_MIPS), or at level 1 (SSAO reads level 0)
+            // reads (1 + R3D_TARGET_AO_MIPS), or at level 1 (SSAO reads level 0)
             int aoTop = ssil ? 1 + R3D_TARGET_AO_MIPS : 1;
             pass_prepare_pyramid(ssr ? r3d_target_get_max_level(R3D_TARGET_DEPTH) : aoTop);
 
             if (ssil || ssgi || ssr) pass_prepare_downsample(R3D_TARGET_NORMAL, 1);
             // skip ssr check for radiance, we re-downsample during ssr for the full ambient reflection
-            // Monolith patch 32: SSIL's far taps read radiance levels 2 .. 1 + R3D_TARGET_AO_MIPS,
+            // SSIL's far taps read radiance levels 2 .. 1 + R3D_TARGET_AO_MIPS,
             // downsampled with the pyramid's selector so each level matches its depth level
             int radianceTop = ssil ? 1 + R3D_TARGET_AO_MIPS : 1;
             if (ssil || ssgi)
@@ -480,7 +480,7 @@ void R3D_End(void)
         if (ssao) PROF_PASS(R3D_PROFILER_SSAO, ssaoSource = pass_prepare_ssao());
         if (ssil) PROF_PASS(R3D_PROFILER_SSIL, ssilSource = pass_prepare_ssil());
         if (ssgi) PROF_PASS(R3D_PROFILER_SSGI, ssgiSource = pass_prepare_ssgi());
-        // Local patch 26: without SSR (which reads the radiance after the ambient pass) and
+        // Without SSR (which reads the radiance after the ambient pass) and
         // with the scene as output (the debug outputs show RADIANCE / SPECULAR), the ambient
         // pass writes the composed scene itself; "compose" then reads 0 in the profiler
         bool fuseCompose = !ssr && R3D.outputMode == R3D_OUTPUT_SCENE;
@@ -504,7 +504,7 @@ void R3D_End(void)
 
     PROF_PASS(R3D_PROFILER_BACKGROUND, pass_scene_background(sceneTarget));
 
-    // Local patch 24: with the volumetric fog on, its composition pass also applies the
+    // With the volumetric fog on, its composition pass also applies the
     // distance fog and the transmittance (one blend into the scene instead of three)
     if (R3D.environment.volumetricFog.enabled)
     {
@@ -522,7 +522,7 @@ void R3D_End(void)
 
     PROF_PASS(R3D_PROFILER_FORWARD, pass_scene_forward(sceneTarget, bankGroups > 0));
 
-    // Local patch 64: a probe's face is the scene itself
+    // A probe's face is the scene itself
     if (probeFace.active)
     {
         PROF_PASS(R3D_PROFILER_PROBES, pass_probe_face(sceneTarget));
@@ -543,7 +543,7 @@ void R3D_End(void)
         PROF_PASS(R3D_PROFILER_DOF, sceneTarget = pass_post_dof(sceneTarget));
     }
 
-    // Monolith patch 10: the bloom composite is folded into the output (tonemap) pass when
+    // The bloom composite is folded into the output (tonemap) pass when
     // nothing runs between the two (no auto exposure, no POST stage screen shaders)
     bool bloomOn = R3D.environment.bloom.mode != R3D_BLOOM_DISABLED;
     bool bloomFused = bloomOn && !R3D.environment.autoExposure.enabled;
@@ -567,7 +567,7 @@ void R3D_End(void)
 
     sceneTarget = pass_post_screen(R3D_SCREEN_SHADER_STAGE_OUTPUT, sceneTarget);
 
-    // Monolith patch 10: FXAA renders straight into the final target when the final blit
+    // FXAA renders straight into the final target when the final blit
     // would only copy its result (same size, scene output, no FINAL stage screen shaders)
     bool finalDone = false;
 
@@ -638,32 +638,32 @@ void R3D_EndCluster(void)
 void R3D_PushLight(R3D_Light light)
 {
     r3d_light_push(&light, NULL, false, NULL);
-    r3d_light_set_push_cascade(0, 0.0f);   // (local patch 41: a cascade is for one push)
+    r3d_light_set_push_cascade(0, 0.0f);   // (a cascade is for one push)
 }
 
 void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShadow)
 {
     r3d_light_push(&light, &map, updateShadow, NULL);
-    r3d_light_set_push_cascade(0, 0.0f);   // (local patch 41: a cascade is for one push)
+    r3d_light_set_push_cascade(0, 0.0f);   // (a cascade is for one push)
 }
 
 void R3D_PushLightFixedShadow(R3D_Light light, R3D_ShadowMap map, Matrix lightViewProj, bool updateShadow)
 {
     r3d_light_push(&light, &map, updateShadow, &lightViewProj);
-    r3d_light_set_push_cascade(0, 0.0f);   // (local patch 41: a cascade is for one push)
+    r3d_light_set_push_cascade(0, 0.0f);   // (a cascade is for one push)
 }
 
 void R3D_PushLightShadowOver(R3D_Light light, R3D_ShadowMap map, R3D_ShadowMap base, const Matrix *baseViewProj, bool updateBase)
 {
     r3d_light_push_over(&light, &map, &base, updateBase, baseViewProj, NULL);
-    r3d_light_set_push_cascade(0, 0.0f);   // (local patch 41: a cascade is for one push)
+    r3d_light_set_push_cascade(0, 0.0f);   // (a cascade is for one push)
 }
 
 void R3D_PushLightShadowOverRect(R3D_Light light, R3D_ShadowMap map, R3D_ShadowMap base, const Matrix *baseViewProj, bool updateBase,
                                  Rectangle rect)
 {
     r3d_light_push_over(&light, &map, &base, updateBase, baseViewProj, &rect);
-    r3d_light_set_push_cascade(0, 0.0f);   // (local patch 41: a cascade is for one push)
+    r3d_light_set_push_cascade(0, 0.0f);   // (a cascade is for one push)
 }
 
 void R3D_SetPushCascade(int cascade, float endDist)
@@ -676,9 +676,9 @@ void R3D_SetPushSunFar(void)
     r3d_light_set_push_far();
 }
 
-static float fogSunVolBakeMs;   //< local patch, see pass_scene_fog_sunvol()
+static float fogSunVolBakeMs;   //< see pass_scene_fog_sunvol()
 
-// Local patch 11: baked world-space occlusion volume, see R3D_SetWorldOcclusion()
+// Baked world-space occlusion volume, see R3D_SetWorldOcclusion()
 static struct {
     GLuint texture;
     Vector3 min, invExtent;
@@ -728,10 +728,10 @@ void R3D_ClearWorldOcclusion(void)
     memset(&worldAo, 0, sizeof(worldAo));
 }
 
-// Local patch 52: baked sky-visibility volume, see R3D_SetSkyVisibility()
+// Baked sky-visibility volume, see R3D_SetSkyVisibility()
 static struct {
     GLuint texture;
-    bool edges;             //< local patch 53: the texture has the edge words too (RGBA8, else R8)
+    bool edges;             //< The texture has the edge words too (RGBA8, else R8)
     Vector3 min, invExtent;
     Vector3 params;         //< offset along the normal (m), floor, 1 / full
 } skyVis;
@@ -753,7 +753,7 @@ void R3D_SetSkyVisibility(const unsigned char *visibility, const unsigned short 
     r3d_driver_clear_errors();
     if (edges)
     {
-        // Local patch 66: visibility and edge word (low byte, high byte) in one texture, filled slice by slice
+        // Visibility and edge word (low byte, high byte) in one texture, filled slice by slice
         glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, w, h, d, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
         size_t count = (size_t)w * (size_t)h;
         unsigned char *slice = r3d_zalloc(count * 4);
@@ -791,7 +791,7 @@ void R3D_SetSkyVisibility(const unsigned char *visibility, const unsigned short 
     skyVis.params = (Vector3){ voxelSize, floor < 0.0f ? 0.0f : floor > 1.0f ? 1.0f : floor, 1.0f / full };
 }
 
-// Local patch 54: the sun shadow's lookup offset along the normal, see R3D_SetSunNormalOffset()
+// The sun shadow's lookup offset along the normal, see R3D_SetSunNormalOffset()
 static float sunNormalOffset;
 
 void R3D_SetSunNormalOffset(float metres)
@@ -1246,7 +1246,7 @@ void update_view_state(R3D_View view)
     R3D.viewState.aspect = aspect;
 }
 
-// Local patch 41: the cascade table of a light's uniform block (both the forward array and the
+// The cascade table of a light's uniform block (both the forward array and the
 // lights pass). Slot 0 of the vectors is the light's own shadow; a light without cascades has
 // shadowCascades 0 and zeros
 static void light_block_cascades(r3d_shader_block_light_t* block, const r3d_light_data_t* light)
@@ -1399,7 +1399,7 @@ void upload_env_block(void)
         env->uNumReflectionProbes   = iReflectionProbe;
         env->uNumPrefilterLevels    = r3d_get_mip_levels_1d(R3D_HINT(R3D_HINT_IBL_PREFILTER_SIZE));
 
-        // Local patch 64: the box probes
+        // The box probes
         env->uPrefilterBase = 0;
         env->uNumProbeBoxes = R3D_MOD_ENV.boxCount;
         env->uNumProbeBoxLevels = 1;
@@ -1496,9 +1496,9 @@ void upload_fx_block(void)
         block.uVFog.maxDistance       = env->volumetricFog.length;
         block.uVFog.stepSize          = env->volumetricFog.stepSize;
         block.uVFog.enabled           = env->volumetricFog.enabled;
-        block.uVFog.fadeStart         = env->volumetricFog.fadeStart;   // local patch 13
+        block.uVFog.fadeStart         = env->volumetricFog.fadeStart;
         block.uVFog.fadeEnd           = env->volumetricFog.fadeEnd;
-        block.uVFog.fadeNear          = env->volumetricFog.fadeNear;    // local patch 15
+        block.uVFog.fadeNear          = env->volumetricFog.fadeNear;
     }
 
     if (env->dof.mode != R3D_DOF_DISABLED)
@@ -1848,7 +1848,7 @@ void raster_probe_unlit(const r3d_render_call_t* call, const r3d_env_probe_job_t
 // Stencil bit that marks "this pixel has been shaded" in the GL_EQUAL pass, cleared after it
 #define GEOMETRY_PREPASS_STENCIL_BIT 0x80
 
-// Local patch 58: the band a draw fades over, as the shaders take it (y = 0: none)
+// The band a draw fades over, as the shaders take it (y = 0: none)
 static Vector2 material_fade(const R3D_Material* material)
 {
     if (!(material->fadeEnd > material->fadeStart)) return (Vector2) {0};
@@ -1864,9 +1864,9 @@ bool geometry_call_prepassable(const r3d_render_call_t* call)
     const R3D_Material* material = &call->mesh.material;
     R3D_CompareMode depthMode = material->depth.mode;
     R3D_StencilState stencil = material->stencil;
-    // Local patch 28: a material may opt out (cheap shader, many triangles: the pre-pass would
+    // A material may opt out (cheap shader, many triangles: the pre-pass would
     // only double its vertex cost); it is then drawn once, as any non-prepassable draw
-    // Local patch 58: a dissolving draw discards
+    // A dissolving draw discards
     return !material->noDepthPrepass
         && !(material->fadeEnd > material->fadeStart)
         && material->alphaCutoff <= 0.0f
@@ -1877,7 +1877,7 @@ bool geometry_call_prepassable(const r3d_render_call_t* call)
         && (stencil.ref & GEOMETRY_PREPASS_STENCIL_BIT) == 0;
 }
 
-// Local patch 67: true during the second round of the geometry pass, on devices with few targets
+// True during the second round of the geometry pass, on devices with few targets
 static bool geometrySecondPart;
 
 void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
@@ -1913,7 +1913,7 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
 
     /* --- Send matrices --- */
 
-    // Local patch 21: the normal matrix depends on the transform alone, so it is recomputed
+    // The normal matrix depends on the transform alone, so it is recomputed
     // only when the transform changes (instanced map geometry: the identity for every draw,
     // and each pre-passed draw comes twice per frame)
     static Matrix normalFor, matNormal;
@@ -1977,7 +1977,7 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
 
     if (mode == GEOMETRY_RASTER_EQUAL)
     {
-        // Local patch 21: the EQUAL pass overrides the material's depth function and its
+        // The EQUAL pass overrides the material's depth function and its
         // whole stencil function and operations below; setting them first only toggled
         // the GL state back and forth on every draw (2 glDepthFunc + 2 glStencilFunc)
         r3d_driver_set_depth_range(material->depth.rangeNear, material->depth.rangeFar);
@@ -1989,7 +1989,7 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
         r3d_driver_set_stencil_state(material->stencil);
     }
 
-    /* --- Depth pre-pass handling (monolith patch) --- */
+    /* --- Depth pre-pass handling --- */
 
     if (mode != GEOMETRY_RASTER_FULL)
     {
@@ -2022,7 +2022,7 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
         r3d_driver_set_depth_mask(GL_TRUE);
     }
 
-    /* --- Second round: only the fragments that the first one left visible (local patch 67) --- */
+    /* --- Second round: only the fragments that the first one left visible --- */
 
     R3D_SHADER__SET_INT_IMPL(program, uSecondPart, geometrySecondPart);
     if (geometrySecondPart)
@@ -2049,7 +2049,7 @@ void raster_geometry(const r3d_render_call_t* call, geometry_raster_mode_t mode)
     }
 }
 
-// Local patch 59: draws in a row with the same state (a material's meshes, one per place) go to GL as one
+// Draws in a row with the same state (a material's meshes, one per place) go to GL as one
 // multi-draw, in their order. raster_geometry sets the state for the first one and queues it here
 static const r3d_render_call_t* geometryRow;
 
@@ -2153,7 +2153,7 @@ void raster_forward(const r3d_render_call_t* call, bool fogBanks)
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
     r3d_shader_scene_forward_t* program = NULL;
-    if (fogBanks)   // (local patch 62: fogged by the banks in front)
+    if (fogBanks)   // (fogged by the banks in front)
     {
         R3D_SHADER_USE_SELECT(scene.forwardBanks, shader);
         program = R3D_SHADER_SELECT(scene.forwardBanks, shader);
@@ -2256,7 +2256,7 @@ void raster_unlit(const r3d_render_call_t* call, bool opaque, bool fogBanks)
 
     R3D_SurfaceShader* shader = call->mesh.material.shader;
     r3d_shader_scene_unlit_t* program = NULL;
-    if (fogBanks)   // (local patch 62: fogged by the banks in front)
+    if (fogBanks)   // (fogged by the banks in front)
     {
         R3D_SHADER_USE_SELECT(scene.unlitBanks, shader);
         program = R3D_SHADER_SELECT(scene.unlitBanks, shader);
@@ -2337,7 +2337,7 @@ void raster_unlit(const r3d_render_call_t* call, bool opaque, bool fogBanks)
 void pass_scene_shadows(void)
 {
     r3d_driver_disable(GL_STENCIL_TEST);
-    r3d_driver_disable(GL_SCISSOR_TEST);    //< local patch 35: overlay jobs scissor their rect
+    r3d_driver_disable(GL_SCISSOR_TEST);    //< Overlay jobs scissor their rect
     r3d_driver_enable(GL_DEPTH_TEST);
 
     r3d_driver_set_depth_func(GL_LEQUAL);
@@ -2351,7 +2351,7 @@ void pass_scene_shadows(void)
     R3D_LIGHT_FOR_EACH_SHADOW_JOB(job)
     {
         r3d_light_bind_shadow_fbo(job->type, job->shadowTier, job->shadowLayer, job->layerFace);
-        // Local patch 35: an overlay job starts from its base layer's depth (rendered by an
+        // An overlay job starts from its base layer's depth (rendered by an
         // earlier job of this frame or cached), not from a clear
         if (job->baseLayer > 0) r3d_light_copy_shadow_layer(job->type, job->shadowTier, job->baseLayer - 1, job->layerFace, job->rect);
         else glClear(GL_DEPTH_BUFFER_BIT);
@@ -2384,13 +2384,13 @@ void pass_scene_shadows(void)
     #undef COND
 }
 
-// Local patch (see patches.md): rebuilds the min/max depth tiles of the directional
+// Rebuilds the min/max depth tiles of the directional
 // shadow layers rendered this frame (or all of them after a reallocation). BOTH readers
 // use them: the sun in deferred/ambient.frag and the volumetric fog march in
 // deferred/vfog_radiance.frag (through L_SampleShadowDir in include/wrap/light.glsl), which
 // skip the PCF taps of fully lit / fully shadowed steps. So the tiles are rebuilt whenever
 // a directional layer was rendered (once per map load for the static tiles), whatever the
-// fog setting. (local patch 40: before it the rebuild was gated on volumetricFog.enabled
+// fog setting. (before it the rebuild was gated on volumetricFog.enabled
 // and the sun read stale tiles with the fog off)
 void pass_scene_shadow_minmax(void)
 {
@@ -2419,14 +2419,14 @@ void pass_scene_shadow_minmax(void)
     glActiveTexture(GL_TEXTURE0 + r3d_shader_sampler_unit(R3D_SHADER_SAMPLER_SHADOW_DIR));
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_NONE);
 #ifdef R3D_WEB
-    // Local patch 38: in OpenGL ES a depth texture without compare mode must not be filtered
+    // In OpenGL ES a depth texture without compare mode must not be filtered
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 #endif
 
     for (int layer = 0; layer < (int)layerCount; layer++)
     {
-        // Local patch 35: an overlay job that redrew only its rect rebuilds only the tiles it covers
+        // An overlay job that redrew only its rect rebuilds only the tiles it covers
         // (whole tiles: the second pass reads 2x2 first-pass texels per tile, the first 8x8 texels each)
         bool rendered = all, whole = all;
         int x0 = INT_MAX, y0 = INT_MAX, x1 = 0, y1 = 0;
@@ -2473,7 +2473,7 @@ void pass_scene_shadow_minmax(void)
     r3d_target_invalidate_cache(); //< We bound our own framebuffer
 }
 
-// Local patch (see patches.md): bakes the fog's sun-visibility volume from the shadow
+// Bakes the fog's sun-visibility volume from the shadow
 // layer the request rendered this frame (pass_scene_shadows), one draw per z slice.
 // Runs once per bake (map load), so it may block: glFinish around it for the bake time.
 void pass_scene_fog_sunvol(void)
@@ -2644,7 +2644,7 @@ void pass_scene_geometry(void)
     r3d_driver_set_depth_mask(GL_TRUE);
     r3d_driver_set_stencil_mask(0xFF);
 
-    // Local patch 67: with few targets the first round fills these four, a second one the other two
+    // With few targets the first round fills these four, a second one the other two
     bool twoParts = r3d_target_max_count() < 6;
     if (twoParts) R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_ALBEDO, R3D_TARGET_NORMAL, R3D_TARGET_GEOM_NORMAL, R3D_TARGET_ORM);
     else R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_GBUFFER);
@@ -2653,7 +2653,7 @@ void pass_scene_geometry(void)
 
     if (R3D.depthPrepass)
     {
-        // Monolith patch: depth pre-pass. With one big instanced draw there is no
+        // Depth pre-pass. With one big instanced draw there is no
         // front-to-back order, so the (expensive) surface shader would otherwise run
         // for every overdrawn fragment. Lay down the depth first, then shade with
         // GL_EQUAL so only the visible fragment of each pixel runs the shader.
@@ -2719,7 +2719,7 @@ void pass_scene_decals(void)
     //        pass. We mask alpha writes to preserve the underlying specular, at the cost of
     //        making orm.specular ineffective for decals.
 #ifdef R3D_WEB
-    // Local patch 38: WebGL 2 masks all targets alike; none of the others has an alpha in use
+    // WebGL 2 masks all targets alike; none of the others has an alpha in use
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 #else
     glColorMaski(2, GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -2755,7 +2755,7 @@ void pass_prepare_pyramid(int maxLevel)
 
     for (int iDst = 1; iDst <= maxLevel; iDst++)
     {
-        // Local patch 20: no clear, the full-screen draw below writes every pixel of both
+        // No clear, the full-screen draw below writes every pixel of both
         // attachments and the depth (depth test ALWAYS, no blend, no discard)
         R3D_TARGET_BIND_LOAD(iDst, true, R3D_TARGET_DEPTH, R3D_TARGET_SELECTOR);
         R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, iDst - 1));
@@ -2819,7 +2819,7 @@ r3d_target_t pass_prepare_ssao(void)
 
     R3D_RENDER_SCREEN();
 
-    // Monolith patch 49: no clear: the sky texels of SSAO_0 still hold the first clear (the
+    // No clear: the sky texels of SSAO_0 still hold the first clear (the
     // depth test kept every pass off them) and this pass rewrites every other texel
     R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_SSAO_0);
     R3D_SHADER_BIND_SAMPLER(prepare.ssaoBlur, uSourceTex, r3d_target_get(R3D_TARGET_SSAO_1));
@@ -2849,7 +2849,7 @@ r3d_target_t pass_prepare_ssil(void)
     R3D_TARGET_BIND_CLEAR(1, true, R3D_TARGET_SSIL_0);
     R3D_SHADER_USE(prepare.ssil);
 
-    // Monolith patch 32: levels above 1 for the far taps
+    // Levels above 1 for the far taps
     R3D_SHADER_BIND_SAMPLER(prepare.ssil, uRadianceTex, r3d_target_get_levels(R3D_TARGET_RADIANCE, 1, 1 + R3D_TARGET_AO_MIPS));
     R3D_SHADER_BIND_SAMPLER(prepare.ssil, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 1));
     R3D_SHADER_BIND_SAMPLER(prepare.ssil, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 1, 1 + R3D_TARGET_AO_MIPS));
@@ -2993,7 +2993,7 @@ r3d_target_t pass_prepare_ssr(void)
     /* --- Calculate SSR --- */
 
     R3D_TARGET_BIND_CLEAR(minLevel, true, R3D_TARGET_SSR);
-    int boxes = R3D_MOD_ENV.boxCount > 0;   // (local patch 64)
+    int boxes = R3D_MOD_ENV.boxCount > 0;   //
     R3D_SHADER_USE(prepare.ssr[boxes]);
 
     R3D_SHADER_BIND_SAMPLER(prepare.ssr[boxes], uRadianceTex, r3d_target_get_level(R3D_TARGET_RADIANCE, 1));
@@ -3036,8 +3036,8 @@ r3d_target_t pass_prepare_ssr(void)
     return R3D_TARGET_SSR;
 }
 
-// Local patch 23: a light the camera is well outside of (its volume inside the clip box, local
-// patch 22) lights only pixels whose surface lies behind that box's front faces. Its box, drawn
+// A light the camera is well outside of (its volume inside the clip box)
+// lights only pixels whose surface lies behind that box's front faces. Its box, drawn
 // with both faces against the scene depth and no colour, sets the prepass's stencil bit (0
 // between passes unless a material's stencil ref sets it, which would lose it under such a
 // light's box; monolith's materials don't use stencil) there; the light's quad then runs
@@ -3087,7 +3087,7 @@ static bool light_volume_mark(const r3d_light_data_t* light)
     return true;
 }
 
-// Local patch 25: the light uniform block of one light (the lights pass, the volumetric fog
+// The light uniform block of one light (the lights pass, the volumetric fog
 // march and, for the sun, the ambient pass)
 static void upload_light_block(const r3d_light_data_t* light)
 {
@@ -3118,7 +3118,7 @@ static void upload_light_block(const r3d_light_data_t* light)
     light_block_cascades(&data, light);
     r3d_shader_set_uniform_block(R3D_SHADER_BLOCK_LIGHT, &data, true);
 
-    // Local patch 34: a shadowed omni light samples its tier's cube array; the binding is
+    // A shadowed omni light samples its tier's cube array; the binding is
     // cached, so lights of the same tier don't rebind. upload_light_block_done() restores tier 0
     if (light->type == R3D_LIGHT_OMNI && light->shadowLayer >= 0)
     {
@@ -3126,14 +3126,14 @@ static void upload_light_block(const r3d_light_data_t* light)
     }
 }
 
-// Local patch 34: after a loop of upload_light_block(), the omni unit holds tier 0 again
+// After a loop of upload_light_block(), the omni unit holds tier 0 again
 // (the forward pass and the probes expect it there)
 static void upload_light_block_done(void)
 {
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_OMNI, r3d_light_shadow_map(R3D_LIGHT_OMNI));
 }
 
-// Local patch 25: the light the ambient pass lights (the first visible directional light);
+// The light the ambient pass lights (the first visible directional light);
 // the lights pass skips it
 static const r3d_light_data_t* deferred_sun(void)
 {
@@ -3144,7 +3144,7 @@ static const r3d_light_data_t* deferred_sun(void)
     return NULL;
 }
 
-// Local patch 51: the eye distance past which the distance fog leaves less than 1/1024 of a surface
+// The eye distance past which the distance fog leaves less than 1/1024 of a surface
 // (fog.frag's FogFactor, the same distance), so the ambient pass skips the sun's shadow there
 static float sun_far_fog_dist(void)
 {
@@ -3192,18 +3192,18 @@ void pass_deferred_lights(void)
 
     R3D_LIGHT_FOR_EACH_VISIBLE(light)
     {
-        if (light == sun) continue;   // lit by the ambient pass (local patch 25)
+        if (light == sun) continue;   // lit by the ambient pass
 
         // Set scissors rect
         r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_SIZE_W, R3D_TARGET_SIZE_H);
-        if (dst.w <= 0 || dst.h <= 0) continue;    // off the screen after all (local patch 65)
+        if (dst.w <= 0 || dst.h <= 0) continue;    // off the screen after all
         r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
         // Send light data to the GPU
-        upload_light_block(light);   // (local patch 25: shared helper)
+        upload_light_block(light);   // (shared helper)
 
-        // Accumulate this light! (only where its box marked the stencil, local patch 23)
-        // Local patch 31: unlit pixels are discarded instead of adding 0 (lightingDiscard),
+        // Accumulate this light! (only where its box marked the stencil)
+        // Unlit pixels are discarded instead of adding 0 (lightingDiscard),
         // except under a box mark: its quad clears the mark's stencil bit, which a discarded
         // fragment wouldn't, and the plain program keeps its early stencil test (no discard)
         // (light_volume_mark leaves the plain program in use)
@@ -3239,7 +3239,7 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
 
     /* --- Calculation and composition of ambient/indirect lighting --- */
 
-    // Local patch 26: with a compose target, write the composed scene there (as
+    // With a compose target, write the composed scene there (as
     // pass_deferred_compose does: no blending), reading the two light targets
     bool compose = composeTarget != R3D_TARGET_INVALID;
     if (compose)
@@ -3255,7 +3255,7 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
         r3d_driver_set_blend_func(GL_FUNC_ADD, GL_ONE, GL_ONE);
         R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_RADIANCE, R3D_TARGET_SPECULAR);
     }
-    // Local patch 64: [1] knows the box probes and where the ambient map lies beside their pictures
+    // [1] knows the box probes and where the ambient map lies beside their pictures
     int boxes = R3D_MOD_ENV.boxSize > 0;
     R3D_SHADER_USE(deferred.ambient[boxes]);
 
@@ -3274,7 +3274,7 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
     R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uSsgiTex, r3d_target_get_or_null(ssgiSource));
     R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
 
-    // Local patch 11: baked world occlusion
+    // Baked world occlusion
     R3D_SHADER_SET_INT(deferred.ambient[boxes], uWorldAoEnabled, worldAo.texture != 0 ? 1 : 0);
     if (worldAo.texture != 0)
     {
@@ -3285,7 +3285,7 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
         R3D_SHADER_SET_FLOAT(deferred.ambient[boxes], uWorldAoIntensity, worldAo.intensity);
     }
 
-    // Local patch 52: baked sky visibility
+    // Baked sky visibility
     R3D_SHADER_SET_INT(deferred.ambient[boxes], uSkyVisEnabled, skyVis.texture != 0 ? 1 : 0);
     if (skyVis.texture != 0)
     {
@@ -3293,11 +3293,11 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
         R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uSkyVisMin, skyVis.min);
         R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uSkyVisInvExtent, skyVis.invExtent);
         R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uSkyVisParams, skyVis.params);
-        // Local patch 53: the read that doesn't cross walls
+        // The read that doesn't cross walls
         R3D_SHADER_SET_INT(deferred.ambient[boxes], uSkyEdgeEnabled, skyVis.edges ? 1 : 0);
     }
 
-    // Local patch 25: the sun, see deferred_sun()
+    // The sun, see deferred_sun()
     const r3d_light_data_t* sun = deferred_sun();
     R3D_SHADER_SET_INT(deferred.ambient[boxes], uSunEnabled, sun != NULL ? 1 : 0);
     if (sun != NULL)
@@ -3306,14 +3306,14 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
         upload_light_block(sun);
         R3D_SHADER_SET_INT(deferred.ambient[boxes], uSunMinMax, minMax != 0 ? 1 : 0);
         if (minMax != 0) R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uShadowDirMinMaxTex, minMax);
-        // Local patch 50: the sun's far map (layer < 0: none, the shader skips it)
+        // The sun's far map (layer < 0: none, the shader skips it)
         bool far = sun->shadowLayer >= 0 && sun->farLayer >= 0;
         R3D_SHADER_SET_VEC4(deferred.ambient[boxes], uSunFar, far
             ? (Vector4){ sun->farDepthBias, sun->farSlopeBias, sun->farSoftness, (float)sun->farLayer }
             : (Vector4){ 0.0f, 0.0f, 0.0f, -1.0f });
         if (far) R3D_SHADER_SET_MAT4(deferred.ambient[boxes], uSunFarViewProj, sun->farViewProj);
         if (far) R3D_SHADER_SET_FLOAT(deferred.ambient[boxes], uSunFarFogDist, sun_far_fog_dist());
-        R3D_SHADER_SET_FLOAT(deferred.ambient[boxes], uSunNormalOffset, sunNormalOffset);     // local patch 54
+        R3D_SHADER_SET_FLOAT(deferred.ambient[boxes], uSunNormalOffset, sunNormalOffset);
     }
 
     R3D_RENDER_SCREEN();
@@ -3342,7 +3342,7 @@ void pass_deferred_compose(r3d_target_t sceneTarget, r3d_target_t ssrSource)
 
     R3D_SHADER_SET_FLOAT(deferred.compose, uSsrNumLevels, (float)r3d_target_get_num_levels(R3D_TARGET_SSR));
 
-    // Local patch 64
+
     R3D_SHADER_BIND_SAMPLER(deferred.compose, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 0));
     R3D_SHADER_BIND_SAMPLER(deferred.compose, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
     if (R3D_MOD_ENV.boxCount > 0) R3D_SHADER_BIND_SAMPLER(deferred.compose, uBrdfLutTex, r3d_texture_get(R3D_TEXTURE_BRDF_LUT));
@@ -3360,7 +3360,7 @@ void pass_deferred_fog(r3d_target_t sceneTarget)
     r3d_driver_enable(GL_BLEND);
     r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    // Local patch 20: bind the scene with the depth attachment, the FBO the passes before and
+    // Bind the scene with the depth attachment, the FBO the passes before and
     // after use, to save two framebuffer switches; the depth test is off here, so the
     // attached depth buffer is neither tested nor written
     R3D_TARGET_BIND_LOAD(0, true, sceneTarget);
@@ -3376,7 +3376,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     r3d_driver_disable(GL_DEPTH_TEST);
     r3d_driver_disable(GL_CULL_FACE);
 
-    // Local patch 24: no separate transmittance pass (vfog_transmittance.frag); the
+    // No separate transmittance pass (vfog_transmittance.frag); the
     // composition below applies it, together with the distance fog (pass_deferred_fog)
 
     /* --- Accumulate radiance in half resolution --- */
@@ -3393,7 +3393,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 1));
     R3D_SHADER_BIND_SAMPLER(deferred.vfogRadiance, uShadowDirMinMaxTex, r3d_light_shadow_minmax_map());
 
-    // Baked sun visibility (local patch, see pass_scene_fog_sunvol)
+    // Baked sun visibility (see pass_scene_fog_sunvol)
     const r3d_light_fog_sunvol_t* sunVol = &R3D_MOD_LIGHT.fogSunVol;
     R3D_SHADER_SET_INT(deferred.vfogRadiance, uFogSunVolEnabled, sunVol->valid ? 1 : 0);
     if (sunVol->valid)
@@ -3411,10 +3411,10 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
         if (light->fogEnergy == 0.0f) continue;
 
         r3d_rect_t dst = r3d_light_screen_rect(light, R3D_TARGET_SIZE_W / 2, R3D_TARGET_SIZE_H / 2);
-        if (dst.w <= 0 || dst.h <= 0) continue;    // off the screen after all (local patch 65)
+        if (dst.w <= 0 || dst.h <= 0) continue;    // off the screen after all
         r3d_driver_set_scissor(dst.x, dst.y, dst.w, dst.h);
 
-        upload_light_block(light);   // (local patch 25: shared helper)
+        upload_light_block(light);   // (shared helper)
 
         R3D_RENDER_SCREEN();
     }
@@ -3427,10 +3427,10 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     /* --- Compose radiance to the scene --- */
 
     PROF_BEGIN(R3D_PROFILER_VFOG_COMPOSE);
-    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);   // with depth: see pass_deferred_fog (local patch 20)
+    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);   // with depth: see pass_deferred_fog
     R3D_SHADER_USE(deferred.vfogCompose);
 
-    // Local patch 24: scene = added light + scene * factor, alpha = fog + alpha (1 - fog),
+    // Scene = added light + scene * factor, alpha = fog + alpha (1 - fog),
     // with both factors from the second (dual-source) output, see vfog_compose.frag
     r3d_driver_enable(GL_BLEND);
 #ifdef R3D_WEB
@@ -3443,7 +3443,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
 
 #ifdef R3D_WEB
-    // Local patch 38: the same sum in two draws (vfog_compose.frag, TWO_PASSES)
+    // The same sum in two draws (vfog_compose.frag, TWO_PASSES)
     if (!dualSource)
     {
         r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_ZERO, GL_SRC_COLOR, GL_ZERO, GL_SRC_ALPHA);
@@ -3458,7 +3458,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     PROF_END();
 }
 
-// Local patch 62: the screen pixels of a rectangle in NDC, `margin` pixels wider, on a w x h target
+// The screen pixels of a rectangle in NDC, `margin` pixels wider, on a w x h target
 static r3d_rect_t ndc_rect(Vector2 min, Vector2 max, int w, int h, int margin)
 {
     int x0 = (int)floorf((min.x * 0.5f + 0.5f) * w) - margin, x1 = (int)ceilf((max.x * 0.5f + 0.5f) * w) + margin;
@@ -3468,7 +3468,7 @@ static r3d_rect_t ndc_rect(Vector2 min, Vector2 max, int w, int h, int margin)
     return (r3d_rect_t){ x0, y0, R3D_MAX(x1 - x0, 0), R3D_MAX(y1 - y0, 0) };
 }
 
-// Local patch 62: the fog banks, marched at half resolution and blended over the fogged scene
+// The fog banks, marched at half resolution and blended over the fogged scene
 void pass_fog_banks(r3d_target_t sceneTarget, int groupCount)
 {
     r3d_driver_disable(GL_STENCIL_TEST);
@@ -3527,7 +3527,7 @@ void pass_fog_banks(r3d_target_t sceneTarget, int groupCount)
 
     /* --- Compose --- */
 
-    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);   // with depth: see pass_deferred_fog (local patch 20)
+    R3D_TARGET_BIND_LOAD(0, true, sceneTarget);   // with depth: see pass_deferred_fog
     R3D_SHADER_USE(deferred.fogbankCompose);
     R3D_SHADER_BIND_SAMPLER(deferred.fogbankCompose, uBankLightTex, r3d_target_get_level(R3D_TARGET_FOG_BANK, 1));
     R3D_SHADER_BIND_SAMPLER(deferred.fogbankCompose, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
@@ -3742,7 +3742,7 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget, bool apply)
 
     r3d_driver_disable(GL_BLEND);
 
-    // Monolith patch 10: without `apply` the output pass composites the bloom (uBloomFused)
+    // Without `apply` the output pass composites the bloom (uBloomFused)
     if (!apply) return sceneTarget;
 
     /* --- Apply bloom to the scene --- */
@@ -3873,7 +3873,7 @@ r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget)
     return sceneTarget;
 }
 
-// Monolith patch 10: whether the last post pass may write the final target itself. That is
+// Whether the last post pass may write the final target itself. That is
 // the case when blit_to_screen() would be a plain copy: scene output, internal resolution ==
 // destination viewport size, viewport at the origin (the copy and FXAA address texels by
 // gl_FragCoord), and no FINAL stage screen shaders after the AA pass.
@@ -3915,7 +3915,7 @@ void pass_post_fxaa_to_screen(r3d_target_t sceneTarget)
 
     r3d_driver_disable(GL_BLEND);
 
-    // Local patch 24: without R3D_SetOutputDepth the depth isn't copied, and the depth
+    // Without R3D_SetOutputDepth the depth isn't copied, and the depth
     // texture isn't bound (a bound depth texture costs a HiZ resolve on some GPUs)
     if (R3D.outputDepth)
     {
@@ -4218,7 +4218,7 @@ void cleanup_after_render(void)
 }
 
 // ========================================
-// GPU PROFILER API (local patch, see patches.md)
+// GPU PROFILER API
 // ========================================
 
 static const char* PROF_PASS_NAMES[R3D_PROFILER_PASS_COUNT] = {

@@ -54,7 +54,7 @@ typedef struct R3D_Light {
     float outerCutOff;      ///< Spot light outer cutoff angle (degrees)
     float fogEnergy;        ///< Volumetric fog energy multiplier
     R3D_LightType type;     ///< Light type (directional/spot/omni)
-    bool clip;              ///< Light only reaches points inside [clipMin, clipMax] (local patch 16)
+    bool clip;              ///< Light only reaches points inside [clipMin, clipMax]
     Vector3 clipMin;        ///< World-space clip box minimum corner (when clip is true)
     Vector3 clipMax;        ///< World-space clip box maximum corner (when clip is true)
 } R3D_Light;
@@ -117,7 +117,7 @@ R3DAPI R3D_Light R3D_CreateOmniLight(Vector3 pos, float range, Color color, floa
 R3DAPI R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type);
 
 /**
- * @brief Allocates a shadow map layer of about `size` texels per side (local patch 34).
+ * @brief Allocates a shadow map layer of about `size` texels per side.
  *
  * Omni maps come in tiers: R3D_HINT_SHADOW_OMNI_SIZE and its 1/2, 1/4 and 1/8. The tier
  * nearest to `size` is used (clamped); size <= 0, and every other light type, gives the
@@ -126,7 +126,7 @@ R3DAPI R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type);
 R3DAPI R3D_ShadowMap R3D_LoadShadowMapSized(R3D_LightType type, int size);
 
 /**
- * @brief The side in texels of the shadow map's layer (0 for an invalid map; local patch 34).
+ * @brief The side in texels of the shadow map's layer (0 for an invalid map).
  */
 R3DAPI int R3D_GetShadowMapSize(R3D_ShadowMap shadowMap);
 
@@ -161,7 +161,7 @@ R3DAPI void R3D_DrawLightDebug(R3D_Light light);
 /**
  * @brief Gives every clipped spot and omni light a dim diffuse fill.
  *
- * Local monolith patch 55 (see patches.md). Direct light alone leaves a face turned away from its lamp,
+ * Direct light alone leaves a face turned away from its lamp,
  * or one in the lamp's shadow, black. With a fill such a surface gets albedo x light colour x energy x
  * the light's distance (and cone) falloff x strength, fading to nothing where the light strikes head on;
  * only inside the light's clip box and range, and without specular. A light without a clip box gets none

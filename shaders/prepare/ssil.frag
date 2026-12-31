@@ -35,7 +35,7 @@ const int ROTATIONS[98] = int[98](
     19, 27, 21, 25, 39, 29, 17, 21, 27
 );
 
-// Monolith patch 32: the depth pyramid levels the far taps read (TapMip): AO_MAX_MIP must equal
+// The depth pyramid levels the far taps read (TapMip): AO_MAX_MIP must equal
 // R3D_TARGET_AO_MIPS (src/modules/r3d_target.h); AO_LOG_MAX_OFFSET is SAO's LOG_MAX_OFFSET
 #define AO_MAX_MIP 5
 #define AO_LOG_MAX_OFFSET 3
@@ -82,7 +82,7 @@ vec2 TapLocation(int i, float numSpiralTurns, float spin, out float rNorm)
     return vec2(cos(angle), sin(angle));
 }
 
-// Monolith patch 32: the depth level a tap ssR pixels from the centre reads, as in Scalable
+// The depth level a tap ssR pixels from the centre reads, as in Scalable
 // Ambient Obscurance: level 0 below 2^(AO_LOG_MAX_OFFSET + 1) = 16 px, then one level per doubling, so
 // the taps of neighbouring pixels stay a few texels apart (texture cache hits) at any radius
 // and resolution. The exponent is read from the float's bits: exact on every GPU, and
@@ -127,7 +127,7 @@ void main()
         ivec2 pixelOffset = clamp(rawOffset, ivec2(0), depthTexSize - 1);
         bool inBounds = all(equal(pixelOffset, rawOffset));
 
-        // Monolith patch 32: the tap's depth from its pyramid level; the position keeps the
+        // The tap's depth from its pyramid level; the position keeps the
         // tap's own screen point, as in SAO
         int mip = TapMip(ssRadius * rNorm);
         ivec2 mipCoord = min(pixelOffset >> mip, textureSize(uDepthTex, mip) - 1);
@@ -144,7 +144,7 @@ void main()
         float w = f * f * f * max((vn - uSsil.bias) / (epsilon + vv), 0.0) * float(inBounds);
 
         aoSum += w;
-        giSum += texelFetch(uRadianceTex, mipCoord, mip).rgb * w;  // patch 32: same level as the depth
+        giSum += texelFetch(uRadianceTex, mipCoord, mip).rgb * w;  // Same level as the depth
     }
 
     float temp = radiusSq * uSsil.radius;

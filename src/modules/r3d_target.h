@@ -35,7 +35,7 @@ typedef enum {
     R3D_TARGET_RADIANCE,        //< Full - Mip 2 + R3D_TARGET_AO_MIPS - RGB16F
     R3D_TARGET_SPECULAR,        //< Full - Mip 2 - RGB16F
     R3D_TARGET_VFOG_RAD,        //< Half - Mip 1 - R11G11B10F
-    R3D_TARGET_FOG_BANK,        //< Half - Mip 1 - RGBA16F (local patch 62)
+    R3D_TARGET_FOG_BANK,        //< Half - Mip 1 - RGBA16F
     R3D_TARGET_FOG_BANK_RANGE,  //< Half - Mip 1 - RGBA16F
     R3D_TARGET_SSAO_0,          //< Half - Mip 1 - R8
     R3D_TARGET_SSAO_1,          //< Half - Mip 1 - R8
@@ -114,7 +114,7 @@ do {                                            \
 #define R3D_TARGET_MAX_FRAMEBUFFERS 32
 #define R3D_TARGET_MAX_ATTACHMENTS  8
 
-// Monolith patch 32: SSAO and SSIL read their far taps from the depth (and SSIL also the
+// SSAO and SSIL read their far taps from the depth (and SSIL also the
 // radiance) levels 1 .. 1 + R3D_TARGET_AO_MIPS, as Scalable Ambient Obscurance does.
 // Must equal AO_MAX_MIP in shaders/prepare/ssao.frag and ssil.frag.
 #define R3D_TARGET_AO_MIPS 5
@@ -233,7 +233,7 @@ void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bo
 void r3d_target_bind_load(const r3d_target_t* targets, int count, int level, bool depth);
 
 /*
- * Local patch 67: how many targets can be drawn to at once. Desktop GL has at least 8, WebGL 2
+ * How many targets can be drawn to at once. Desktop GL has at least 8, WebGL 2
  * promises 4 and many phones have no more. A clear may name more than that, a load may not.
  */
 int r3d_target_max_count(void);

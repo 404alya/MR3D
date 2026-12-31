@@ -8,7 +8,7 @@
 
 #version 330 core
 
-// Local patch 24: one pass instead of three full-screen blends into the scene (distance fog,
+// One pass instead of three full-screen blends into the scene (distance fog,
 // vfog transmittance, this composition), which only move pixels on bandwidth-bound GPUs.
 // They were:
 //   fog.frag:                scene = mix(scene, fogColor, f)            (alpha: f + a (1 - f))
@@ -42,7 +42,7 @@ noperspective in vec2 vTexCoord;
 layout(location = 0, index = 0) out vec4 FragColor;     // rgb = added light, a = fog factor
 layout(location = 0, index = 1) out vec4 FragFactor;    // rgb = scene factor, a = 1 - fog factor
 #else
-// Local patch 38: WebGL without dual-source blending draws twice, first scene * factor, then
+// WebGL without dual-source blending draws twice, first scene * factor, then
 // scene + light (pass_deferred_volumetric_fog)
 #define TWO_PASSES
 layout(location = 0) out vec4 FragColor;
@@ -65,7 +65,7 @@ void main()
     float refDepth = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r;
     bool sky = refDepth >= uView.far;
 
-    // Distance from the eye, as in fog.frag and vfog_transmittance.frag (local patch 4)
+    // Distance from the eye, as in fog.frag and vfog_transmittance.frag
     float dist = length(V_GetViewPosition(vTexCoord, refDepth));
 
     /* --- Distance fog (fog.frag) --- */
@@ -83,7 +83,7 @@ void main()
     float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
     float transmittance = exp(-sigmaT * rayDist);
 
-    // Density fade (local patches 13, 15): see vfog_transmittance.frag
+    // Density fade: see vfog_transmittance.frag
     if (uVFog.fadeEnd > 0.0 || uVFog.fadeNear > 0.0)
     {
         float depthInt = rayDist;

@@ -77,7 +77,7 @@ R3D_SurfaceShader* R3D_LoadSurfaceShaderFromMemory(const char* code)
         return NULL;
     }
 
-    R3D_SurfaceShader* shader = r3d_shader_custom_alloc(R3D_SHADER_CUSTOM_SURFACE); // local patch 37: its kind
+    R3D_SurfaceShader* shader = r3d_shader_custom_alloc(R3D_SHADER_CUSTOM_SURFACE); // Its kind
     if (!shader)
     {
         R3D_TRACELOG(LOG_ERROR, "Bad alloc during surface shader loading");
@@ -230,7 +230,7 @@ R3D_SurfaceShader* R3D_LoadSurfaceShaderAlias(R3D_SurfaceShader* shader)
 
 void R3D_SetSurfaceShaderSortKey(R3D_SurfaceShader* shader, unsigned int key)
 {
-    if (shader) shader->sortKey = key;  // (local patch 27)
+    if (shader) shader->sortKey = key;  //
 }
 
 void R3D_UnloadSurfaceShader(R3D_SurfaceShader* shader)

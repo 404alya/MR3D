@@ -49,7 +49,7 @@ typedef struct R3D_Probe {
 } R3D_Probe;
 
 /**
- * @brief A reflection probe with a box (local patch 64).
+ * @brief A reflection probe with a box.
  *
  * Surfaces inside the box take their reflections from its picture, corrected as if everything the picture
  * shows were on its walls: the box's own sides, or farther out where a side is open. Where boxes overlap they mix; where none reaches, the ambient map counts.
@@ -93,7 +93,7 @@ R3DAPI void R3D_UnloadProbe(R3D_Probe probe);
 R3DAPI bool R3D_IsProbeValid(R3D_Probe probe);
 
 /**
- * @brief Reserves pictures for `count` box probes (local patch 64).
+ * @brief Reserves pictures for `count` box probes.
  *
  * `faceSize` is a power of two, at least the ambient maps' (R3D_HINT_IBL_PREFILTER_SIZE); while any are loaded
  * the first call's counts. Load all of a scene in one call: each call may move every picture there is.

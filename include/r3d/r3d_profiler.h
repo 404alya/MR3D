@@ -1,4 +1,4 @@
-/* r3d_profiler.h -- R3D GPU pass profiler (local monolith patch, see patches.md).
+/* r3d_profiler.h -- R3D GPU pass profiler.
  *
  * Per-pass GPU timings of R3D_End(), measured with GL_TIME_ELAPSED queries plus two
  * GL_TIMESTAMP queries for the whole R3D_End() span. Queries live in a ring of frames
@@ -28,7 +28,7 @@ extern "C" {
  */
 typedef enum R3D_ProfilerPass {
     R3D_PROFILER_SHADOWS,             ///< Shadow map rendering (only on frames that update a map)
-    R3D_PROFILER_SHADOW_MINMAX,       ///< Directional shadow min/max tile reduction (local patch 3)
+    R3D_PROFILER_SHADOW_MINMAX,       ///< Directional shadow min/max tile reduction
     R3D_PROFILER_PROBES,              ///< Environment probe capture
     R3D_PROFILER_GEOMETRY,            ///< G-buffer fill (opaque geometry, surface shaders)
     R3D_PROFILER_DECALS,              ///< Deferred decals
@@ -45,7 +45,7 @@ typedef enum R3D_ProfilerPass {
     R3D_PROFILER_VFOG_TRANSMITTANCE,  ///< Volumetric fog: transmittance (full res)
     R3D_PROFILER_VFOG_RADIANCE,       ///< Volumetric fog: radiance march per light (half res)
     R3D_PROFILER_VFOG_COMPOSE,        ///< Volumetric fog: bilateral upsample + compose
-    R3D_PROFILER_FOG_BANKS,           ///< Fog banks: march (half res) + compose (local patch 62)
+    R3D_PROFILER_FOG_BANKS,           ///< Fog banks: march (half res) + compose
     R3D_PROFILER_FORWARD,             ///< Forward (unlit / blended) objects
     R3D_PROFILER_DOF,                 ///< Depth of field
     R3D_PROFILER_BLOOM,               ///< Bloom

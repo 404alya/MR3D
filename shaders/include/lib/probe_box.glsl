@@ -1,4 +1,4 @@
-/* probe_box.glsl -- How much a box probe counts at a point (local patch 64, see patches.md).
+/* probe_box.glsl -- How much a box probe counts at a point.
  *
  * Needs ubo/env.glsl.
  */

@@ -13,8 +13,8 @@
 
 #include "../common/r3d_helper.h"
 #include "../common/r3d_math.h"
-#include "./r3d_driver.h"   // r3d_driver_depth_stencil_writes_off (local patch 20)
-#include "./r3d_shader.h"   // r3d_shader_invalidate_cache (local patch 38)
+#include "./r3d_driver.h"   // r3d_driver_depth_stencil_writes_off
+#include "./r3d_shader.h"   // r3d_shader_invalidate_cache
 
 // ========================================
 // MODULE STATE
@@ -65,7 +65,7 @@ static const target_format_t TARGET_FORMAT[] = {
     [FORMAT_R11G11B10F] = { GL_R11F_G11F_B10F, GL_RGB,          GL_FLOAT },
 };
 
-// Local patch 38: the format a target gets. WebGL 2 can't render to three-channel half floats
+// The format a target gets. WebGL 2 can't render to three-channel half floats
 // (the extra alpha is never read), and renders to 16-bit normals only with EXT_texture_norm16;
 // without it they are stored as 32-bit floats: the same values, twice the memory
 static const target_format_t* target_format(target_format_enum_t format)
@@ -77,7 +77,7 @@ static const target_format_t* target_format(target_format_enum_t format)
     return &TARGET_FORMAT[format];
 }
 
-// Local patch 38: storage for all levels of a target, on the bound texture. WebGL 2 counts a
+// Storage for all levels of a target, on the bound texture. WebGL 2 counts a
 // level of a glTexImage2D texture as renderable only inside the sampled level range, which
 // these targets limit while they build their own smaller levels; glTexStorage2D has no such
 // rule. Its size is fixed, so a resize makes a new texture (r3d_target_resize).
@@ -120,12 +120,12 @@ static const target_config_t TARGET_CONFIG[] = {
     [R3D_TARGET_ORM]         = { FORMAT_RGBA8,      1, GL_NEAREST,                GL_NEAREST, 1, {0} },
     [R3D_TARGET_DEPTH]       = { FORMAT_R32F,       1, GL_NEAREST_MIPMAP_NEAREST, GL_NEAREST, 0, {65504.0f, 65504.0f, 65504.0f, 65504.0f} },
     [R3D_TARGET_SELECTOR]    = { FORMAT_R8UI,       2, GL_NEAREST,                GL_NEAREST, 0, {0} },
-    // Monolith patch 32: levels 2 .. 1 + R3D_TARGET_AO_MIPS for SSIL's far taps; a mipmap min
+    // Levels 2 .. 1 + R3D_TARGET_AO_MIPS for SSIL's far taps; a mipmap min
     // filter, or texelFetch above the base level is undefined (only the base level is complete)
     [R3D_TARGET_RADIANCE]    = { FORMAT_RGB16F,     1, GL_NEAREST_MIPMAP_NEAREST, GL_NEAREST, 2 + R3D_TARGET_AO_MIPS, {0} },
     [R3D_TARGET_SPECULAR]    = { FORMAT_RGB16F,     1, GL_NEAREST,                GL_NEAREST, 2, {0} },
     [R3D_TARGET_VFOG_RAD]    = { FORMAT_R11G11B10F, 2, GL_LINEAR,                 GL_LINEAR,  1, {0} },
-    [R3D_TARGET_FOG_BANK]       = { FORMAT_RGBA16F, 2, GL_LINEAR,                 GL_LINEAR,  1, {0} },   // (local patch 62)
+    [R3D_TARGET_FOG_BANK]       = { FORMAT_RGBA16F, 2, GL_LINEAR,                 GL_LINEAR,  1, {0} },   //
     [R3D_TARGET_FOG_BANK_RANGE] = { FORMAT_RGBA16F, 2, GL_LINEAR,                 GL_LINEAR,  1, {0} },
     [R3D_TARGET_SSAO_0]      = { FORMAT_R8,         1, GL_LINEAR,                 GL_LINEAR,  1, {0} },
     [R3D_TARGET_SSAO_1]      = { FORMAT_R8,         1, GL_LINEAR,                 GL_LINEAR,  1, {0} },
@@ -225,7 +225,7 @@ static int get_or_create_fbo(const r3d_target_t* targets, int count, bool depth)
     GLenum glColor[R3D_TARGET_MAX_ATTACHMENTS];
     int locCount = 0;
 
-    // Local patch 38: the first resolution level every target has, so that the attachments of the
+    // The first resolution level every target has, so that the attachments of the
     // completeness check below have one size (WebGL calls mixed sizes incomplete)
     int level = 0;
     for (int i = 0; i < count; i++)
@@ -332,7 +332,7 @@ void r3d_target_resize(uint32_t resW, uint32_t resH)
     R3D_MOD_TARGET.txlH = 1.0f / (float)resH;
 
 #ifdef R3D_WEB
-    // Local patch 38: fixed-size storage (alloc_levels): new textures, and the framebuffers
+    // Fixed-size storage (alloc_levels): new textures, and the framebuffers
     // that hold the old ones are made again when they are next bound
     glDeleteTextures(1, &R3D_MOD_TARGET.depthTexture);
     glGenTextures(1, &R3D_MOD_TARGET.depthTexture);
@@ -431,7 +431,7 @@ r3d_target_t r3d_target_swap_scene(r3d_target_t scene)
 
 void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bool depth)
 {
-    // Local patch 67: more targets than fit at once are cleared in groups
+    // More targets than fit at once are cleared in groups
     int most = r3d_target_max_count();
     for (; count > most; targets += most, count -= most, depth = false)
     {
@@ -445,7 +445,7 @@ void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bo
         glClearBufferfv(GL_COLOR, i, TARGET_CONFIG[targets[i]].clear);
     }
 
-    // Local patch 20: a depth/stencil clear honours the depth and stencil write masks, so
+    // A depth/stencil clear honours the depth and stencil write masks, so
     // with both off (the screen-space passes that only depth-test against the pyramid)
     // it changes nothing and is skipped
     if (depth && !r3d_driver_depth_stencil_writes_off())

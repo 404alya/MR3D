@@ -1,6 +1,4 @@
-/* probe_face.frag -- One face of a box probe's cubemap from a rendered frame (local patch 64)
- *
- * Local monolith patch 64 (see patches.md).
+/* probe_face.frag -- One face of a box probe's cubemap from a rendered frame
  */
 
 #version 330 core

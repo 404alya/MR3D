@@ -43,17 +43,17 @@ void main()
 {
     float depth = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r;
     // Distance along the view ray, not view depth: view depth changes when the camera
-    // only turns, and the radiance march integrates over distance (local patch 4)
+    // only turns, and the radiance march integrates over distance
     float rayDist = min(length(V_GetViewPosition(vTexCoord, depth)), uVFog.maxDistance);
 
     // Analytic transmittance over the full ray distance
     float sigmaT = uVFog.scatteringDensity + uVFog.absortionDensity;
     float transmittance = exp(-sigmaT * rayDist);
 
-    // Density fade (local patch 13): the density is 1 - smoothstep(fadeStart, fadeEnd, t),
+    // Density fade: the density is 1 - smoothstep(fadeStart, fadeEnd, t),
     // so the optical depth is sigmaT times its integral over [0, rayDist]. With
     // s(u) = 3u^2 - 2u^3 and w = fadeEnd - fadeStart: int_0^u s = u^3 - u^4 / 2.
-    // Near fade-in (local patch 15): the density is also multiplied by s(t / fadeNear), which
+    // Near fade-in: the density is also multiplied by s(t / fadeNear), which
     // removes n (v - v^3 + v^4 / 2) of it (v = clamped d / n). Exact while fadeNear <=
     // fadeStart (the two ramps don't overlap); monolith clamps it to that.
     if (uVFog.fadeEnd > 0.0 || uVFog.fadeNear > 0.0)

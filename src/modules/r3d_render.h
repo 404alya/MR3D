@@ -204,7 +204,7 @@ typedef struct {
 typedef struct {
     R3D_Material material;
     R3D_Mesh instance;
-    int firstRun, runCount;     //< What the geometry pass draws of it (local patch 59; 0 runs: all)
+    int firstRun, runCount;     //< What the geometry pass draws of it (0 runs: all)
 } r3d_render_call_mesh_t;
 
 /*
@@ -228,7 +228,7 @@ typedef struct {
 } r3d_render_call_t;
 
 /*
- * A caller's function that queues the draws the camera can't see (local patch 59).
+ * A caller's function that queues the draws the camera can't see.
  */
 typedef struct {
     void (*draw)(void* user);
@@ -242,7 +242,7 @@ typedef struct {
  */
 typedef struct {
     int32_t priority;       ///< User-defined render order (signed, lower = first)
-    uintptr_t shader;       ///< Custom shader's creation serial, 0 = none (local patch 17; was its pointer)
+    uintptr_t shader;       ///< Custom shader's creation serial, 0 = none (was its pointer)
     uint32_t shading;       ///< Shading mode (lit/unlit)
     uint32_t albedo;        ///< Albedo texture ID
     uint32_t normal;        ///< Normal map texture ID
@@ -299,10 +299,10 @@ extern struct r3d_mod_render {
     r3d_list_t* sortCache;                              //< Draw call sorting data cache array (list<r3d_render_sort_t>)
     r3d_list_t* calls;                                  //< Array of draw calls (list<r3d_render_call_t>)
     r3d_list_t* groupIndices;                           //< Array of group indices for each draw call (list<int>, automatically managed)
-    r3d_list_t* runs;                                   //< Index runs of the draw calls that have some (list<R3D_IndexRun>, local patch 59)
-    r3d_list_t* late;                                   //< Draws left for later (list<r3d_render_late_t>, local patch 59)
+    r3d_list_t* runs;                                   //< Index runs of the draw calls that have some (list<R3D_IndexRun>)
+    r3d_list_t* late;                                   //< Draws left for later (list<r3d_render_late_t>)
 
-    r3d_list_t* multiCounts;                            //< The joined draw being gathered: index counts (list<GLsizei>, local patch 59),
+    r3d_list_t* multiCounts;                            //< The joined draw being gathered: index counts (list<GLsizei>),
     r3d_list_t* multiStarts;                            //< where they start in the EBO (list<const void*>)
     r3d_list_t* multiBases;                             //< and their base vertices (list<GLint>)
     GLenum multiPrimitive;                              //< Its primitive
@@ -328,8 +328,8 @@ bool r3d_render_init(void);
 void r3d_render_quit(void);
 
 /*
- * Grows the global VBO and EBO once for 'vertices' and 'elements' slots to come (local patch 57), to the
- * capacity a pool that is full would grow to (patch 60). What the free lists hold counts as room.
+ * Grows the global VBO and EBO once for 'vertices' and 'elements' slots to come, to the
+ * capacity a pool that is full would grow to. What the free lists hold counts as room.
  */
 void r3d_render_reserve(int vertices, int elements);
 
@@ -382,7 +382,7 @@ void r3d_render_upload_vertices(int offset, const R3D_Vertex* verts, int count);
  * hold a valid allocation covering [offset, offset+count).
  *
  * 'baseVertex' is where the mesh's vertices start in the global VBO. The draw call adds it;
- * WebGL 2 has no base vertex, so there it is added to the uploaded indices (local patch 38).
+ * WebGL 2 has no base vertex, so there it is added to the uploaded indices.
  */
 void r3d_render_upload_elements(int offset, const GLuint* indices, int count, int baseVertex);
 
@@ -430,18 +430,18 @@ r3d_render_group_t* r3d_render_get_call_group(const r3d_render_call_t* call);
 void r3d_render_cull_groups(const R3D_Frustum* frustum);
 
 /*
- * Queues a caller's function for the draws it left out; '_run' calls them all once (local patch 59).
+ * Queues a caller's function for the draws it left out; '_run' calls them all once.
  */
 void r3d_render_late_push(void (*draw)(void* user), void* user);
 void r3d_render_late_run(void);
 
 /*
- * Copies index runs for a draw call about to be pushed; returns the first one's place (local patch 59).
+ * Copies index runs for a draw call about to be pushed; returns the first one's place.
  */
 int r3d_render_runs_push(const R3D_IndexRun* runs, int count);
 
 /*
- * Joined draws of the geometry pass (local patch 59). '_joins': may 'call' be drawn with the state the call
+ * Joined draws of the geometry pass. '_joins': may 'call' be drawn with the state the call
  * before it set up ('prev', NULL: none)? '_add' queues its indices, '_flush' draws what is queued, in order.
  */
 bool r3d_render_multi_joins(const r3d_render_call_t* prev, const r3d_render_call_t* call);
@@ -449,7 +449,7 @@ void r3d_render_multi_add(const r3d_render_call_t* call);
 void r3d_render_multi_flush(void);
 
 /*
- * Leaves only what the last r3d_render_cull_groups found visible in the draw lists (local patch 59).
+ * Leaves only what the last r3d_render_cull_groups found visible in the draw lists.
  * For the camera's passes, after every other view is rendered.
  */
 void r3d_render_keep_visible(const R3D_Frustum* frustum);

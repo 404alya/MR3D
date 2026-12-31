@@ -16,7 +16,7 @@ set(CONFIG_HEADER_VALUES ${MACRO_LIST})
 list(FILTER CONFIG_HEADER_VALUES EXCLUDE REGEX "(^.+SUPPORT_)|(^//)")
 list(TRANSFORM CONFIG_HEADER_VALUES REPLACE ${MACRO_REGEX} [[\2=\3]])
 
-# Local patch 67 (R3D's patches.md), for the web only: many small batch buffers instead of one big one. Phones wait
+# Changed for R3D, for the web only: many small batch buffers instead of one big one. Phones wait
 # or copy when a buffer is written again while a draw still uses it: once per texture, shader or blend change of the
 # 2D drawing. Here and not in config.h, whose #if lines this file doesn't look at.
 if("${PLATFORM}" MATCHES "Web")

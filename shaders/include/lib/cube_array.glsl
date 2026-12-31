@@ -1,6 +1,6 @@
 /* cube_array.glsl -- Cube map arrays, also where the language has none
  *
- * Local monolith patch 38 (see patches.md). Desktop GLSL: the built-in samplerCubeArray.
+ * Desktop GLSL: the built-in samplerCubeArray.
  * GLSL ES 3.00 (WebGL 2): a 2D array with six layers per cube in GL's layer-face order;
  * the face is chosen here, and color lookups filter across the cube's edges as the
  * hardware does for a seamless cube map (the small, rough levels of an ambient map are
@@ -90,7 +90,7 @@ vec4 CubeArray_Level(highp sampler2DArray tex, int face, vec2 uv, int cube, int 
     bvec2 high = greaterThanEqual(p1, ivec2(size));
 
     ivec2 c[4] = ivec2[4](p0, ivec2(p1.x, p0.y), ivec2(p0.x, p1.y), p1);
-    // Local patch 67: not a float array, which the compiler of some Mali phones refuses (S0032)
+    // Not a float array, which the compiler of some Mali phones refuses (S0032)
     vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
 
     // At a corner of the cube only three faces meet: the missing fourth texel is their average

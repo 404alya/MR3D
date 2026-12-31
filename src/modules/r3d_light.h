@@ -38,7 +38,7 @@ typedef struct {
     float   radius;
 } r3d_light_volume_t;
 
-// Local patch 41: the most sun shadow cascades (R3D_HINT_SHADOW_DIR_CASCADES, R3D_SetPushCascade)
+// The most sun shadow cascades (R3D_HINT_SHADOW_DIR_CASCADES, R3D_SetPushCascade)
 #define R3D_LIGHT_CASCADE_MAX 4
 
 typedef struct {
@@ -61,13 +61,13 @@ typedef struct {
     float shadowSlopeBias;      // Slope-scaled depth bias
     float shadowFar;            // Far plane for shadow projection
     int shadowLayer;            // Shadow map layer index, -1 if no shadow
-    int shadowTier;             // Omni: size tier of the cube array the layer is in (local patch 34)
+    int shadowTier;             // Omni: size tier of the cube array the layer is in
     R3D_LightType type;
-    Vector3 clipMin, clipMax;   // World-space clip box, +-R3D_LIGHT_NO_CLIP without one (local patch 16)
-    float fill;                 // R3D_SetLightFill's value for a clipped spot or omni light, else 0 (local patch 55)
-    BoundingBox bounds;         // Volume inside the clip box, if hasBounds (local patch 22)
+    Vector3 clipMin, clipMax;   // World-space clip box, +-R3D_LIGHT_NO_CLIP without one
+    float fill;                 // R3D_SetLightFill's value for a clipped spot or omni light, else 0
+    BoundingBox bounds;         // Volume inside the clip box, if hasBounds
     bool hasBounds;
-    // Local patch 41: sun cascades (R3D_SetPushCascade). cascadeCount 0 = a light pushed without
+    // Sun cascades (R3D_SetPushCascade). cascadeCount 0 = a light pushed without
     // cascade logic; slot k is cascade k, slot 0 is the light's own shadow (viewProj, shadowLayer)
     int cascadeCount;
     Matrix cascadeViewProj[R3D_LIGHT_CASCADE_MAX];
@@ -76,13 +76,13 @@ typedef struct {
     float cascadeDepthBias[R3D_LIGHT_CASCADE_MAX];
     float cascadeSlopeBias[R3D_LIGHT_CASCADE_MAX];
     float cascadeSoftness[R3D_LIGHT_CASCADE_MAX];   // PCF radius of cascade k in uv units (its map's softness / size)
-    // Local patch 50: the sun's far map (R3D_SetPushSunFar), farLayer -1 = none
+    // The sun's far map (R3D_SetPushSunFar), farLayer -1 = none
     Matrix farViewProj;
     int farLayer;
     float farDepthBias, farSlopeBias, farSoftness;  // farSoftness in uv units, as cascadeSoftness
 } r3d_light_data_t;
 
-// Clip box bound of a light without one (local patch 16): every point is inside
+// Clip box bound of a light without one: every point is inside
 #define R3D_LIGHT_NO_CLIP 1e30f
 
 typedef struct {
@@ -93,11 +93,11 @@ typedef struct {
     R3D_Layer     cullMask;
     R3D_LightType type;
     int           shadowLayer;
-    int           shadowTier;   // omni size tier (local patch 34), 0 otherwise
+    int           shadowTier;   // omni size tier, 0 otherwise
     int           layerFace;
-    int           baseLayer;    // local patch 35: 1 + the layer (same array) whose depth this job starts
+    int           baseLayer;    // 1 + the layer (same array) whose depth this job starts
                                 // from instead of a clear (an overlay over a cached map); 0 = clear
-    int           rect[4];      // local patch 35, overlay jobs: the texels x, y, w, h it redraws (copy and
+    int           rect[4];      // overlay jobs: the texels x, y, w, h it redraws (copy and
                                 // casters, scissored; the rest of the layer keeps its content); w 0 = all
 } r3d_light_shadow_job_t;
 
@@ -110,7 +110,7 @@ typedef struct {
 
 typedef struct {
     GLuint      framebuffer;
-    GLuint      copyFramebuffer;    // local patch 35: reads a base layer for an overlay job (0 until needed)
+    GLuint      copyFramebuffer;    // Reads a base layer for an overlay job (0 until needed)
     GLuint      texture;        // GL_TEXTURE_2D_ARRAY or GL_TEXTURE_CUBE_MAP_ARRAY handle, 0 until first expand
     GLenum      target;         // GL_TEXTURE_2D_ARRAY (dir/spot) or GL_TEXTURE_CUBE_MAP_ARRAY (omni)
     r3d_list_t* freeList;       // list<int> of currently free layer indices
@@ -119,7 +119,7 @@ typedef struct {
     int         size;           // shadow map resolution
     int         growth;         // number of layers added per expand
     // Min/max depth per R3D_SHADOW_MINMAX_TILE^2 texels, one layer per shadow layer.
-    // Only for directional lights (local patch, see patches.md).
+    // Only for directional lights.
     bool        hasMinMax;
     bool        minMaxStale;    // reallocated: every layer must be reduced again
     GLuint      minMaxFramebuffer;
@@ -127,7 +127,7 @@ typedef struct {
     GLuint      minMaxMidTexture;   // GL_TEXTURE_2D, GL_RG32F: 8x8 texel step of the reduction
 } r3d_light_shadow_array_t;
 
-// Sun-visibility volume of the volumetric fog (local patch, see patches.md)
+// Sun-visibility volume of the volumetric fog
 typedef struct {
     bool        pending;        // a bake was requested this frame (its shadow job is queued)
     int         layer;          // directional shadow layer the bake reads
@@ -149,12 +149,12 @@ typedef struct {
     r3d_light_fog_sunvol_request_t request;
 } r3d_light_fog_sunvol_t;
 
-// Local patch 34: omni shadow cubes come in size tiers, one cube array per tier. Tier t
+// Omni shadow cubes come in size tiers, one cube array per tier. Tier t
 // holds cubes of R3D_HINT_SHADOW_OMNI_SIZE >> t px; tier 0 is shadowArrays[R3D_LIGHT_OMNI]
 // (the only one before the patch), tiers 1.. are omniTiers[t - 1].
 #define R3D_SHADOW_OMNI_TIERS 4
 
-// A shadow map handle is 1 + layer, with the omni tier in the bits above (local patch 34;
+// A shadow map handle is 1 + layer, with the omni tier in the bits above (
 // tier 0 keeps the old handle values)
 #define R3D_SHADOW_HANDLE_LAYER(h)  ((int)((h) & 0xFFFFu) - 1)
 #define R3D_SHADOW_HANDLE_TIER(h)   ((int)((h) >> 16))
@@ -165,12 +165,12 @@ typedef struct {
 
 extern struct r3d_light {
     r3d_light_shadow_array_t shadowArrays[R3D_LIGHT_TYPE_COUNT];
-    r3d_light_shadow_array_t omniTiers[R3D_SHADOW_OMNI_TIERS - 1];  // local patch 34
+    r3d_light_shadow_array_t omniTiers[R3D_SHADOW_OMNI_TIERS - 1];
     r3d_list_t* listShadowJobs;
     r3d_list_t* listLightData;
-    r3d_light_fog_sunvol_t fogSunVol;   // local patch, see patches.md
-    GLuint fallback2DArray;             // local patch 36: 1x1x1 depth array, bound while an array has no texture
-    GLuint fallbackCubeArray;           // local patch 36: 1-layer depth cube array, likewise
+    r3d_light_fog_sunvol_t fogSunVol;   // baked sun visibility for the fog
+    GLuint fallback2DArray;             // 1x1x1 depth array, bound while an array has no texture
+    GLuint fallbackCubeArray;           // 1-layer depth cube array, likewise
 } R3D_MOD_LIGHT;
 
 // ========================================
@@ -183,12 +183,12 @@ bool r3d_light_init(void);
 /* Deinitialize module (called once during R3D_Close) */
 void r3d_light_quit(void);
 
-/* fixedViewProj: directional lights only, caller-fitted shadow matrix (local patch, see
- * patches.md), NULL = R3D's camera-fitted map */
+/* fixedViewProj: directional lights only, caller-fitted shadow matrix,
+ * NULL = R3D's camera-fitted map */
 void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updateShadow, const Matrix* fixedViewProj);
 
 /*
- * Local patch 35: pushes the light with `map` as an overlay over `base` (same type and size tier):
+ * Pushes the light with `map` as an overlay over `base` (same type and size tier):
  * `base` is rendered first when it was never rendered or updateBase is true (from its own cullMask,
  * with fixedViewProj for a directional light, else R3D's fit), then `map` every call: a copy of
  * base's depth with the casters of map's cullMask drawn on top, with base's matrix. The light
@@ -197,20 +197,20 @@ void r3d_light_push(const R3D_Light* light, const R3D_ShadowMap* map, bool updat
 void r3d_light_push_over(const R3D_Light* light, const R3D_ShadowMap* map, const R3D_ShadowMap* base, bool updateBase, const Matrix* fixedViewProj, const Rectangle* rect);
 
 /*
- * Local patch 41: the sun cascade the next directional pushes belong to (cascade 0 = a plain push,
+ * The sun cascade the next directional pushes belong to (cascade 0 = a plain push,
  * k >= 1 records its map into slot k of the sun pushed before, see R3D_SetPushCascade). Clamped to
  * 0..R3D_LIGHT_CASCADE_MAX - 1.
  */
 void r3d_light_set_push_cascade(int cascade, float endDist);
 
 /*
- * Local patch 50: the next directional push is the sun's far map (cleared, with the cascade, by
+ * The next directional push is the sun's far map (cleared, with the cascade, by
  * r3d_light_set_push_cascade(0, 0) after every public push)
  */
 void r3d_light_set_push_far(void);
 
 /*
- * Local patch 35: copies face `face` of layer srcLayer into the bound shadow FBO (r3d_light_bind_shadow_fbo
+ * Copies face `face` of layer srcLayer into the bound shadow FBO (r3d_light_bind_shadow_fbo
  * of the same array): the start of an overlay job. rect (texels x, y, w, h; w 0 = the whole layer): only it.
  */
 void r3d_light_copy_shadow_layer(R3D_LightType type, int tier, int srcLayer, int face, const int rect[4]);
@@ -242,12 +242,12 @@ bool r3d_light_shadow_layer_is_valid(R3D_LightType type, int tier, int layer);
 /* Get the shadow map dimensions */
 int r3d_light_shadow_map_size(R3D_LightType type);
 
-/* Get a shadow map array texture ID to bind: never 0 (local patch 36: an array with no
+/* Get a shadow map array texture ID to bind: never 0 (an array with no
  * layers yet gives a 1x1 depth fallback of its target, so a shadow sampler never sees texture 0) */
 GLuint r3d_light_shadow_map(R3D_LightType type);
 
 /*
- * Min/max depth map of the directional shadow layers (local patch, see patches.md).
+ * Min/max depth map of the directional shadow layers.
  * Tiles are R3D_SHADOW_MINMAX_TILE texels wide (must match shadow_minmax.frag).
  */
 #define R3D_SHADOW_MINMAX_TILE 16
@@ -262,14 +262,14 @@ bool r3d_light_shadow_minmax_take_stale(void);
 /**/
 r3d_light_shadow_cache_t* r3d_light_shadow_cache(R3D_LightType type, int tier, int layer);
 
-/* Local patch 34: the omni size tier whose cubes are closest to 'size' px, and its size and texture
- * (the texture never 0: local patch 36's fallback while the tier has no layers) */
+/* The omni size tier whose cubes are closest to 'size' px, and its size and texture
+ * (the texture never 0: the 1x1 fallback while the tier has no layers) */
 int r3d_light_omni_tier_for_size(int size);
 int r3d_light_omni_tier_size(int tier);
 GLuint r3d_light_omni_tier_map(int tier);
 
 /*
- * Sun-visibility volume of the volumetric fog (local patch, see patches.md).
+ * Sun-visibility volume of the volumetric fog.
  * request: queues a shadow job rendering 'map' with 'viewProj' this frame and a bake of
  * 'region' from it after the shadow passes. Returns false on invalid arguments.
  */

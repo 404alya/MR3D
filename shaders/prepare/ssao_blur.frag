@@ -52,7 +52,7 @@ void main()
 
     float centerDepth = texelFetch(uDepthTex, pixCoord, 0).r;
     vec3 cp = V_GetViewPosition(vTexCoord, centerDepth);
-    // Monolith patch 49: one fetch and decode of the centre normal; the view normal is
+    // One fetch and decode of the centre normal; the view normal is
     // V_GetViewNormal's own transform of it
     vec3 cnWorld = V_GetWorldNormal(uNormalTex, pixCoord);
     vec3 cn = V_GetViewNormal(cnWorld);

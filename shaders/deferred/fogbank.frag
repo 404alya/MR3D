@@ -1,6 +1,6 @@
-/* fogbank.frag -- March through the fog banks of one group (local patch 62)
+/* fogbank.frag -- March through the fog banks of one group
  *
- * Local monolith patch 62 (see patches.md). Half resolution, scissored to the group's screen
+ * Half resolution, scissored to the group's screen
  * rectangle. Writes premultiplied light and opacity, blended over the groups behind.
  */
 

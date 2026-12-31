@@ -157,7 +157,7 @@ R3DAPI void R3D_PushLightEx(R3D_Light light, R3D_ShadowMap map, bool updateShado
 /**
  * @brief Like R3D_PushLightEx() for a directional light, but the caller fits the shadow map.
  *
- * Local monolith patch (see patches.md). R3D normally fits a directional shadow map to
+ * R3D normally fits a directional shadow map to
  * the camera frustum, so its coverage moves whenever the camera moves or turns. Here
  * the map is rendered with lightViewProj instead (an orthographic light-space matrix,
  * e.g. a world-fixed tile), and sampled with the matrix it was last rendered with, so
@@ -173,7 +173,7 @@ R3DAPI void R3D_PushLightFixedShadow(R3D_Light light, R3D_ShadowMap map, Matrix 
 /**
  * @brief Pushes a light whose shadow is a cached map plus dynamic casters on top of it.
  *
- * Local monolith patch 35 (see patches.md). `base` holds the static casters: it is rendered
+ * `base` holds the static casters: it is rendered
  * (from its own cullMask) only when it was never rendered or updateBase is true; for a
  * directional light with baseViewProj (a caller-fitted matrix, as R3D_PushLightFixedShadow),
  * else with R3D's fit. `map` is rendered on every call: a copy of base's depth, then the
@@ -188,7 +188,7 @@ R3DAPI void R3D_PushLightShadowOver(R3D_Light light, R3D_ShadowMap map, R3D_Shad
 /**
  * @brief R3D_PushLightShadowOver() that redraws only part of a directional overlay.
  *
- * Local monolith patch 35. rect is the part of the map that changed (uv 0..1 of the map: x, y from its
+ * Rect is the part of the map that changed (uv 0..1 of the map: x, y from its
  * lower left corner, width, height; e.g. the light-space box of the casters that moved, before and
  * after). While both maps are drawn already and base is not drawn this frame, only those texels of
  * `map` are copied from base and get its casters again (scissored; the min/max tiles of the volumetric
@@ -201,7 +201,7 @@ R3DAPI void R3D_PushLightShadowOverRect(R3D_Light light, R3D_ShadowMap map, R3D_
 /**
  * @brief Sets the sun shadow cascade the next directional-light shadow pushes belong to.
  *
- * Local monolith patch 41 (see patches.md). The sun's shadow can be split into up to 4 cascades
+ * The sun's shadow can be split into up to 4 cascades
  * (R3D_HINT_SHADOW_DIR_CASCADES), each a directional shadow map with its own light-space matrix,
  * fitted by the caller. Set the cascade, then push: R3D_PushLightFixedShadow(), R3D_PushLightEx(),
  * R3D_PushLightShadowOver() and R3D_PushLightShadowOverRect() with a directional light use it, for
@@ -218,7 +218,7 @@ R3DAPI void R3D_SetPushCascade(int cascade, float endDist);
 /**
  * @brief Makes the next directional-light shadow push the sun's far shadow map.
  *
- * Local monolith patch 50 (see patches.md). The sun's cascades end at its range; beyond it the far
+ * The sun's cascades end at its range; beyond it the far
  * map, one caller-fitted directional map (usually the whole level, drawn once), shadows the surfaces
  * lit in the ambient pass instead: it is crossfaded in over the last quarter of the range, where the
  * cascades fade out. Call it, then push the far map with R3D_PushLightFixedShadow() (or
@@ -232,7 +232,7 @@ R3DAPI void R3D_SetPushSunFar(void);
 /**
  * @brief Bakes the sun visibility the volumetric fog samples into a 3D texture.
  *
- * Local monolith patch (see patches.md). For a static directional light over static
+ * For a static directional light over static
  * geometry, the fog march's shadow lookups are a fixed function of the world position.
  * Call this between R3D_Begin() and R3D_End(), after the frame's draws (they are the
  * shadow casters): during R3D_End() 'map' is rendered with lightViewProj (which must
@@ -258,7 +258,7 @@ R3DAPI float R3D_GetFogSunVisibilityBakeTime(void);
 /**
  * @brief Sets a baked world-space occlusion volume for the ambient light.
  *
- * Local monolith patch 11 (see patches.md). 'distance' is a w x h x d grid (x fastest, then
+ * 'distance' is a w x h x d grid (x fastest, then
  * y, then z) of one byte per voxel: the signed distance from the voxel centre to the nearest
  * surface (negative inside geometry), decoded as value / 255 * (maxDistance - minDistance) +
  * minDistance metres. Voxel (i, j, k) is centred at min + (i + 0.5, j + 0.5, k + 0.5) * voxelSize.
@@ -277,7 +277,7 @@ R3DAPI void R3D_ClearWorldOcclusion(void);
 /**
  * @brief Sets a baked sky-visibility volume for the ambient light.
  *
- * Local monolith patch 52 (see patches.md). 'visibility' is a w x h x d grid (x fastest, then y,
+ * 'visibility' is a w x h x d grid (x fastest, then y,
  * then z) of one byte per voxel: how much of the sky (directly or over one bounce) is seen from the
  * voxel centre, 0 (none: a closed room) to 255 (open sky). Voxel (i, j, k) is centred at
  * min + (i + 0.5, j + 0.5, k + 0.5) * voxelSize. The ambient pass reads it (trilinear) one voxel out
@@ -285,7 +285,7 @@ R3DAPI void R3D_ClearWorldOcclusion(void);
  * mix(floor, 1, clamp(v / full, 0, 1)): places that see no sky keep 'floor' of it, places that see
  * at least 'full' of it keep all. Outside the volume, and near its border, the factor fades to 1.
  *
- * Local patch 53: 'edges' (may be NULL) is a grid of the same size of one 16-bit word per voxel:
+ * 'edges' (may be NULL) is a grid of the same size of one 16-bit word per voxel:
  * per axis a (x, y, z: 5 bits at bit 5 * a) where geometry cuts the segment from the voxel's centre
  * to the centre of its +a neighbour, 0 = not cut, else k (1..31) for a cut around (k - 0.5) / 31
  * of the way. With it the read leaves out the voxels that geometry separates from the point it
@@ -303,7 +303,7 @@ R3DAPI void R3D_ClearSkyVisibility(void);
 /**
  * @brief Sets how far out along the surface normal the deferred ambient pass looks up the sun's shadow.
  *
- * Local monolith patch 54 (see patches.md). The sun (lit in the ambient pass, local patch 25) samples
+ * The sun (lit in the ambient pass) samples
  * its shadow at P + N * metres instead of at P. A soft shadow's wide PCF disk otherwise needs a large
  * slope bias so a sloped receiver doesn't shadow itself, and that bias, in metres, lets the sun through
  * roofs and walls thinner than it; the offset keeps the disk off the receiver's own surface with small
@@ -374,7 +374,7 @@ R3DAPI void R3D_DrawMeshInstanced(R3D_Mesh mesh, R3D_Material material, R3D_Inst
 R3DAPI void R3D_DrawMeshInstancedEx(R3D_Mesh mesh, R3D_Material material, R3D_InstanceBuffer instances, int offset, int count);
 
 /**
- * @brief As R3D_DrawMeshInstancedEx, but the camera draws only parts of the mesh (local patch 59).
+ * @brief As R3D_DrawMeshInstancedEx, but the camera draws only parts of the mesh.
  *
  * For a caller that knows which triangles can't be seen, e.g. those facing away. The geometry pass draws
  * the runs, in their order; every other pass (shadow maps, probes, unlit and blended draws) the whole mesh.
@@ -384,7 +384,7 @@ R3DAPI void R3D_DrawMeshRuns(R3D_Mesh mesh, R3D_Material material, R3D_InstanceB
                              const R3D_IndexRun* runs, int runCount);
 
 /**
- * @brief A bank of fog: a soft patch of mist with a place and a size (local patch 62).
+ * @brief A bank of fog: a soft patch of mist with a place and a size.
  *
  * Its footprint is an ellipse in size.x x size.z around `position`, the middle of its floor; it rises to
  * size.y, densest at the floor, and fades to nothing before its border.
@@ -402,7 +402,7 @@ typedef struct R3D_FogBank {
 } R3D_FogBank;
 
 /**
- * @brief Queues fog banks for this frame (local patch 62).
+ * @brief Queues fog banks for this frame.
  *
  * Call it between R3D_Begin() and R3D_End(); `banks` is copied. Any number, in any order: those out of view
  * cost nothing on the GPU. They are lit by the frame's first directional light, with its shadow, and by the
@@ -414,7 +414,7 @@ R3DAPI void R3D_PushFogBanks(const R3D_FogBank* banks, int count, int steps);
 R3DAPI float R3D_FogBankNoisePeriod(float noiseSize);
 
 /**
- * @brief Leaves draws the camera can't see for later (local patch 59).
+ * @brief Leaves draws the camera can't see for later.
  *
  * `draw(user)` is called at the start of R3D_End, and only when this frame renders something the camera's
  * frustum doesn't bound: a shadow map, a probe or the fog's sun volume. It then queues the draws the

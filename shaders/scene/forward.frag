@@ -12,7 +12,7 @@
 // Extensions
 // ================================
 
-#ifndef GL_ES   // (local patch 38: the ES prelude has the extensions)
+#ifndef GL_ES   // (the ES prelude has the extensions)
 #extension GL_ARB_texture_cube_map_array : enable
 #endif
 
@@ -55,7 +55,7 @@ uniform sampler2D uOrmMap;
 uniform sampler2DArrayShadow uShadowDirTex;
 uniform sampler2DArrayShadow uShadowSpotTex;
 uniform CubeArrayShadow uShadowOmniTex;
-uniform CubeArrayShadow uShadowOmniTex1;     //< smaller cube tiers (local patch 34)
+uniform CubeArrayShadow uShadowOmniTex1;     //< smaller cube tiers
 uniform CubeArrayShadow uShadowOmniTex2;
 uniform CubeArrayShadow uShadowOmniTex3;
 
@@ -73,7 +73,7 @@ uniform float uSpecular;
 
 uniform vec3 uViewPosition;
 #if defined(FORWARD)
-uniform vec2 uFade;     //< The band of distances a blended draw fades over (local patch 58, see geometry.frag); y = 0: none
+uniform vec2 uFade;     //< The band of distances a blended draw fades over (see geometry.frag); y = 0: none
 #endif
 
 #if defined(PROBE)
@@ -137,7 +137,7 @@ void main()
     {
         Light light = uLights[i];
 
-        // Outside the light's clip box: no light (local patch 16)
+        // Outside the light's clip box: no light
         if (any(lessThan(vPosition, light.clipMin)) || any(greaterThan(vPosition, light.clipMax))) continue;
 
         /* Compute light direction and the dot product of the normal and light direction */
@@ -148,7 +148,7 @@ void main()
         vec3 L = (light.type == LIGHT_DIR) ? -light.direction : Ldelta / max(Ldist, 1e-4);
         float NoL = dot(N, L);
 
-        /* Local patch 55: a light with a fill also reaches what it doesn't hit directly */
+        /* A light with a fill also reaches what it doesn't hit directly */
 
         if (NoL <= 0.0)
         {
@@ -202,7 +202,7 @@ void main()
             shadow *= smoothstep(0.0, 1.0, (theta - light.outerCutOff) / epsilon);
         }
 
-        float reach = shadow; // attenuation and cone, without the shadow map (local patch 55)
+        float reach = shadow; // attenuation and cone, without the shadow map
 
         if (light.shadowLayer >= 0 && light.shadowOpacity != 0.0 && shadow > 1e-4)
         {
@@ -244,6 +244,6 @@ void main()
     FragColor = vec4(ALBEDO * diff + spec + EMISSION, ALPHA);
     FragColor = FogColorMix(FragColor, vLinearDepth);
 #if defined(FOG_BANKS)
-    FragColor = FogBankMix(FragColor, gl_FragCoord.xy * uFrame.texelSize, distance(vPosition, uViewPosition));   // (local patch 62)
+    FragColor = FogBankMix(FragColor, gl_FragCoord.xy * uFrame.texelSize, distance(vPosition, uViewPosition));   //
 #endif
 }
