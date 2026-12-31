@@ -60,7 +60,12 @@ vec2 GetSphericalCoord(vec3 v)
 // Main Function
 // ================================
 
-#define fragment()
+// R3D puts the user's code in place of the first line. (A function, not an empty macro: Qualcomm's
+// compiler takes no macro without parameters)
+#define R3D_NO_USER_FRAGMENT
+#ifdef R3D_NO_USER_FRAGMENT
+void fragment() {}
+#endif
 
 void main()
 {

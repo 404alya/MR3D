@@ -8,10 +8,6 @@
 
 #version 300 es
 
-// The second fragment output of vfog_compose.frag. Where the browser has it, compile_shader()
-// also defines R3D_DUAL_SOURCE, which that shader tests
-#extension GL_EXT_blend_func_extended : enable
-
 precision highp float;
 precision highp int;
 precision highp sampler2D;

@@ -54,9 +54,9 @@ uniform CubeArrayShadow uShadowOmniTex;
 // variant without it (a light whose clip box marked the stencil) has no discard
 // at all: a discard in the program costs even where it never runs (late stencil test).
 #ifdef LIGHT_DISCARD
-#   define UNLIT() discard
+#   define LEAVE_UNLIT discard
 #else
-#   define UNLIT() { FragRadiance = vec4(0.0); FragSpecular = vec4(0.0); return; }
+#   define LEAVE_UNLIT { FragRadiance = vec4(0.0); FragSpecular = vec4(0.0); return; }
 #endif
 
 // ================================
@@ -84,7 +84,7 @@ void main()
 
     /* Outside the light's clip box: no light (keeps unshadowed lights out of the floor below) */
 
-    if (any(lessThan(P, uLight.clipMin)) || any(greaterThan(P, uLight.clipMax))) UNLIT();
+    if (any(lessThan(P, uLight.clipMin)) || any(greaterThan(P, uLight.clipMax))) LEAVE_UNLIT;
 
     /* Compute light direction */
 
@@ -112,7 +112,7 @@ void main()
 
     /* A light with a fill also reaches what it doesn't hit directly */
 
-    if (NoL <= 0.0 && uLight.fill <= 0.0) UNLIT();
+    if (NoL <= 0.0 && uLight.fill <= 0.0) LEAVE_UNLIT;
 
     /* Sample albedo and ORM buffers */
 
@@ -187,9 +187,9 @@ void main()
         float eyeDist = length(P - uView.position);
         switch (uLight.type)
         {
-        case LIGHT_DIR:  shadow *= L_SampleShadowDir(uLight, P, eyeDist, eyeDist, NoL, diskRot); break;
-        case LIGHT_SPOT: shadow *= L_SampleShadowSpot(uLight, P, NoL, diskRot); break;
-        case LIGHT_OMNI: shadow *= L_SampleShadowOmni(uLight, P, NoL, diskRot); break;
+        case LIGHT_DIR:  shadow *= L_SampleShadowDir(LIGHT_ARG P, eyeDist, eyeDist, NoL, diskRot); break;
+        case LIGHT_SPOT: shadow *= L_SampleShadowSpot(LIGHT_ARG P, NoL, diskRot); break;
+        case LIGHT_OMNI: shadow *= L_SampleShadowOmni(LIGHT_ARG P, NoL, diskRot); break;
         }
     }
 

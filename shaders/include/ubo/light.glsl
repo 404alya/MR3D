@@ -10,7 +10,7 @@
 #define LIGHT_SPOT  1
 #define LIGHT_OMNI  2
 
-struct Light {
+struct Light {      // (scene/forward.frag copies it member by member: a new one goes there too)
     mat4 viewProj;
     vec3 color;
     vec3 position;
@@ -51,4 +51,17 @@ layout(std140) uniform LightArrayBlock {
 layout(std140) uniform LightBlock {
     Light uLight;
 };
+#endif
+
+// A function that reads a light takes it as `LIGHT_PARAM` and is given it as `LIGHT_ARG` (both with their
+// comma). With one light in the block there is none to pass: `light` is uLight. Qualcomm's compiler (Adreno
+// 620) reads a whole struct out of a uniform block as if vec3 took 12 bytes, not 16: in a function given
+// uLight itself, everything after the first vec3 was another member's.
+#ifdef MAX_LIGHTS_FORWARD
+#define LIGHT_PARAM Light light,
+#define LIGHT_ARG light,
+#else
+#define LIGHT_PARAM
+#define LIGHT_ARG
+#define light uLight
 #endif

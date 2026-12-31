@@ -111,6 +111,8 @@ typedef struct {
 typedef struct {
     GLuint      framebuffer;
     GLuint      copyFramebuffer;    // Reads a base layer for an overlay job (0 until needed)
+    GLuint      copyTexture;        // One layer on its way to another (0 unless blits into layers fail: r3d_gles_layer_blits)
+    GLuint      copyTextureFramebuffer;
     GLuint      texture;        // GL_TEXTURE_2D_ARRAY or GL_TEXTURE_CUBE_MAP_ARRAY handle, 0 until first expand
     GLenum      target;         // GL_TEXTURE_2D_ARRAY (dir/spot) or GL_TEXTURE_CUBE_MAP_ARRAY (omni)
     r3d_list_t* freeList;       // list<int> of currently free layer indices

@@ -225,9 +225,9 @@ float SunVisibility(vec3 P, float t, inout int k, mat2 diskRot)
         float shadow = textureLod(uFogSunVolTex, uvw, 0.0).r;
         return mix(1.0, shadow, smoothstep(uLight.range, uLight.range * 0.75, t) * uLight.shadowOpacity);
     }
-    if (uLight.shadowCascades <= 1) return L_SampleShadowDir(uLight, P, t, t, 1.0, diskRot);
-    while (k < uLight.shadowCascades - 1 && t > L_CascadeEnd(uLight, k)) k++;
-    return L_SampleShadowDirCascade(uLight, P, t, t, k, 1.0, diskRot);
+    if (uLight.shadowCascades <= 1) return L_SampleShadowDir(LIGHT_ARG P, t, t, 1.0, diskRot);
+    while (k < uLight.shadowCascades - 1 && t > L_CascadeEnd(LIGHT_ARG k)) k++;
+    return L_SampleShadowDirCascade(LIGHT_ARG P, t, t, k, 1.0, diskRot);
 }
 
 // The volumetric fog's transmittance over the first t metres (vfog_compose.frag)

@@ -171,6 +171,7 @@ static bool query_ext(const char* name)
 
 #if defined(R3D_GLES) && !defined(R3D_WEB)
 int r3d_gles_cube_arrays = 0;   // See external/gles/glad.h
+int r3d_gles_layer_blits = 1;
 #endif
 
 bool r3d_driver_init(void)
@@ -182,7 +183,10 @@ bool r3d_driver_init(void)
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);
     glGetIntegerv(GL_MINOR_VERSION, &minor);
-    r3d_gles_cube_arrays = major > 3 || (major == 3 && minor >= 2);
+    const char* renderer = (const char*)glGetString(GL_RENDERER);
+    bool adreno = renderer && strstr(renderer, "Adreno");
+    r3d_gles_cube_arrays = !adreno && (major > 3 || (major == 3 && minor >= 2));
+    r3d_gles_layer_blits = !adreno;
 #endif
     return true;
 }

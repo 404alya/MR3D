@@ -61,13 +61,20 @@
  *
  * OpenGL ES 3.2 (most Android phones) has cube map arrays: there they stay what they are, and the
  * hardware chooses the face and filters across the edges, which the shader's own code took most of
- * the ambient pass for. r3d_gles_cube_arrays is set once, before the first texture (r3d_driver_init).
+ * the ambient pass for. r3d_gles_cube_arrays is set once, before the first array texture (r3d_driver_init).
+ *
+ * Not on a Qualcomm GPU (Adreno; seen on an Adreno 620, driver of 2020-11): the ambient light read
+ * from its cube map arrays is black, though they hold the right picture, and right from 2D arrays.
+ * The same driver ignores the layer that glBlitFramebuffer draws into (it always writes layer 0):
+ * r3d_gles_layer_blits is 0 there, and shadow maps are copied by a draw (r3d_light.c).
  */
 
 #ifdef R3D_WEB
 #   define r3d_gles_cube_arrays 0       // (WebGL 2 is OpenGL ES 3.0)
+#   define r3d_gles_layer_blits 1       // (a browser hides which GPU it draws with)
 #else
     extern int r3d_gles_cube_arrays;
+    extern int r3d_gles_layer_blits;
 #endif
 
 static inline GLenum r3d_web_target(GLenum target)

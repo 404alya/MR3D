@@ -18,6 +18,8 @@
 #include "../common/r3d_helper.h"
 #include "../r3d_core_state.h"
 #include "./r3d_driver.h"
+#include "./r3d_render.h"
+#include "./r3d_shader.h"
 
 // ========================================
 // CONSTANTS
@@ -122,6 +124,10 @@ static void shadow_array_destroy(r3d_light_shadow_array_t *arr) {
     glDeleteFramebuffers(1, &arr->framebuffer);
   if (arr->copyFramebuffer != 0)
     glDeleteFramebuffers(1, &arr->copyFramebuffer);
+  if (arr->copyTexture != 0)
+    glDeleteTextures(1, &arr->copyTexture);
+  if (arr->copyTextureFramebuffer != 0)
+    glDeleteFramebuffers(1, &arr->copyTextureFramebuffer);
   if (arr->minMaxTexture != 0)
     glDeleteTextures(1, &arr->minMaxTexture);
   if (arr->minMaxFramebuffer != 0)
@@ -133,6 +139,59 @@ static void shadow_array_destroy(r3d_light_shadow_array_t *arr) {
   R3D_LIST_DESTROY(arr->freeList);
 
   *arr = (r3d_light_shadow_array_t){0};
+}
+
+// Copies the texels x, y, w, h of the depth layer bound to GL_READ_FRAMEBUFFER into the one bound to
+// drawFramebuffer. Needs the scissor test off
+static void shadow_layer_copy(r3d_light_shadow_array_t *arr,
+                              GLuint drawFramebuffer, int x, int y, int w,
+                              int h) {
+#if defined(R3D_GLES) && !defined(R3D_WEB)
+  if (!r3d_gles_layer_blits) {
+    // The driver blits every layer into layer 0: a blit into a 2D texture, then a draw
+    if (arr->copyTexture == 0) {
+      glGenTextures(1, &arr->copyTexture);
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_2D, arr->copyTexture);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT16, arr->size, arr->size,
+                   0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, NULL);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glBindTexture(GL_TEXTURE_2D, 0);
+      glGenFramebuffers(1, &arr->copyTextureFramebuffer);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, arr->copyTextureFramebuffer);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                             GL_TEXTURE_2D, arr->copyTexture, 0);
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, arr->copyTextureFramebuffer);
+    glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h,
+                      GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+    glViewport(0, 0, arr->size, arr->size);
+    r3d_driver_disable(GL_CULL_FACE);
+    r3d_driver_disable(GL_STENCIL_TEST);
+    r3d_driver_enable(GL_DEPTH_TEST);
+    r3d_driver_set_depth_func(GL_ALWAYS);
+    r3d_driver_set_depth_mask(GL_TRUE);
+    r3d_driver_enable(GL_SCISSOR_TEST);
+    r3d_driver_set_scissor(x, y, w, h);
+    R3D_SHADER_USE(prepare.depthCopy);
+    R3D_SHADER_BIND_SAMPLER(prepare.depthCopy, uSourceTex, arr->copyTexture);
+    R3D_RENDER_SCREEN();
+    R3D_SHADER_BIND_SAMPLER(prepare.depthCopy, uSourceTex, 0);
+    r3d_driver_disable(GL_SCISSOR_TEST);
+    r3d_driver_set_depth_func(GL_LEQUAL);
+    return;
+  }
+#else
+  R3D_UNUSED(arr);
+#endif
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+  glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, GL_DEPTH_BUFFER_BIT,
+                    GL_NEAREST);
 }
 
 static bool shadow_array_expand(r3d_light_shadow_array_t *arr,
@@ -153,15 +212,35 @@ static bool shadow_array_expand(r3d_light_shadow_array_t *arr,
     // OpenGL ES copies depth between textures only by a blit
     GLuint newFramebuffer = 0;
     glGenFramebuffers(1, &newFramebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, newFramebuffer);
+#ifndef R3D_WEB
+    // The copy may be a draw (shadow_layer_copy), outside R3D's frame
+    GLboolean cullFace = glIsEnabled(GL_CULL_FACE), depthTest = glIsEnabled(GL_DEPTH_TEST);
+    if (!r3d_gles_layer_blits) {
+      r3d_driver_invalidate_cache();
+      r3d_shader_invalidate_cache();
+      r3d_driver_store_viewport();
+      r3d_render_prepare_drawing();
+      r3d_driver_disable(GL_SCISSOR_TEST);
+    }
+#endif
     for (int i = 0; i < (int)arr->layerCount * facesPerLayer; i++) {
       glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                                 arr->texture, 0, i);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, newFramebuffer);
       glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                                 newTexture, 0, i);
-      glBlitFramebuffer(0, 0, arr->size, arr->size, 0, 0, arr->size, arr->size,
-                        GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+      shadow_layer_copy(arr, newFramebuffer, 0, 0, arr->size, arr->size);
     }
+#ifndef R3D_WEB
+    if (!r3d_gles_layer_blits) {
+      if (cullFace) r3d_driver_enable(GL_CULL_FACE);
+      if (!depthTest) r3d_driver_disable(GL_DEPTH_TEST);
+      glBindVertexArray(0);
+      glUseProgram(0);
+      r3d_shader_invalidate_cache();
+      r3d_driver_restore_viewport();
+    }
+#endif
     glDeleteFramebuffers(1, &newFramebuffer);
 #else
     for (uint32_t layer = 0; layer < arr->layerCount; layer++) {
@@ -1052,8 +1131,7 @@ void r3d_light_copy_shadow_layer(R3D_LightType type, int tier, int srcLayer,
     w = rect[2];
     h = rect[3];
   }
-  glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, GL_DEPTH_BUFFER_BIT,
-                    GL_NEAREST);
+  shadow_layer_copy(arr, arr->framebuffer, x, y, w, h);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, arr->framebuffer);
 }
 

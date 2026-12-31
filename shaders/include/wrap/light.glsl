@@ -302,23 +302,23 @@ float L_ShadowDirTapsOdd(vec3 projCoords, float compareDepth, int layer, float s
 
 // Cascade c's matrix (c = 0: viewProj), its projected coords and its
 // reference depth (its own biases)
-int L_CascadeLayer(Light light, int c)
+int L_CascadeLayer(LIGHT_PARAM int c)
 {
     return c == 0 ? light.cascadeLayer.x : (c == 1 ? light.cascadeLayer.y : (c == 2 ? light.cascadeLayer.z : light.cascadeLayer.w));
 }
 
 // Cascade c's PCF radius (uv units of its layer; the app keeps it constant in metres)
-float L_CascadeSoftness(Light light, int c)
+float L_CascadeSoftness(LIGHT_PARAM int c)
 {
     return c == 0 ? light.cascadeSoftness.x : (c == 1 ? light.cascadeSoftness.y : (c == 2 ? light.cascadeSoftness.z : light.cascadeSoftness.w));
 }
 
-float L_CascadeEnd(Light light, int c)
+float L_CascadeEnd(LIGHT_PARAM int c)
 {
     return c == 0 ? light.cascadeEnd.x : (c == 1 ? light.cascadeEnd.y : (c == 2 ? light.cascadeEnd.z : light.cascadeEnd.w));
 }
 
-vec3 L_CascadeProj(Light light, int c, vec3 Pws, float NoL, out float compareDepth)
+vec3 L_CascadeProj(LIGHT_PARAM int c, vec3 Pws, float NoL, out float compareDepth)
 {
     // Constant indices only: no dynamic indexing of the UBO arrays (the fog march runs this per step)
     vec4 Pls;
@@ -333,7 +333,7 @@ vec3 L_CascadeProj(Light light, int c, vec3 Pws, float NoL, out float compareDep
 }
 
 // Edge and distance fades of the sun shadow, then the blend with the lit value (1)
-float L_ShadowDirFade(Light light, vec3 projCoords, float fadeDist, float shadow)
+float L_ShadowDirFade(LIGHT_PARAM vec3 projCoords, float fadeDist, float shadow)
 {
     vec3 distToBorder = min(projCoords, 1.0 - projCoords);
     float edgeFade = smoothstep(0.0, SHADOW_DIR_EDGE_FADE, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
@@ -343,7 +343,7 @@ float L_ShadowDirFade(Light light, vec3 projCoords, float fadeDist, float shadow
 }
 
 // Cascade k at eyeDist: the number of cascades j (0 .. C-2) whose end is closer than eyeDist
-int L_CascadeIndex(Light light, float eyeDist)
+int L_CascadeIndex(LIGHT_PARAM float eyeDist)
 {
     int k = 0;
     for (int j = 0; j < 3; ++j)
@@ -353,8 +353,8 @@ int L_CascadeIndex(Light light, float eyeDist)
     return k;
 }
 
-float L_SampleShadowDirCascade(Light light, vec3 Pws, float fadeDist, float eyeDist, int k, float NoL, mat2 diskRot);
-float L_SampleShadowDirNear(Light light, vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot);
+float L_SampleShadowDirCascade(LIGHT_PARAM vec3 Pws, float fadeDist, float eyeDist, int k, float NoL, mat2 diskRot);
+float L_SampleShadowDirNear(LIGHT_PARAM vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot);
 
 #ifdef L_SUN_FAR
 // The sun's far map at Pws (the includer declares uSunFarViewProj and uSunFar: depth
@@ -385,7 +385,7 @@ float L_SampleShadowFar(vec3 Pws, float NoL, mat2 diskRot)
 // Past uSunFarFogDist (the distance fog leaves less than 1/1024 of the surface there, so no
 // shadow can show) it is 1 without a lookup: the near path past the range still samples the last cascade
 // before its fade makes it 1, which cost more than the far map.
-float L_SampleShadowDir(Light light, vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot)
+float L_SampleShadowDir(LIGHT_PARAM vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot)
 {
 #ifdef L_SUN_FAR
     if (uSunFar.w >= 0.0 && fadeDist > light.range * 0.75 && eyeDist > uSunFarFogDist) return 1.0;
@@ -394,10 +394,10 @@ float L_SampleShadowDir(Light light, vec3 Pws, float fadeDist, float eyeDist, fl
         float d = smoothstep(light.range, light.range * 0.75, fadeDist);
         float far = mix(1.0, L_SampleShadowFar(Pws, NoL, diskRot), light.shadowOpacity);
         if (d <= 0.0) return far;
-        return L_SampleShadowDirNear(light, Pws, fadeDist, eyeDist, NoL, diskRot) - (1.0 - d) * (1.0 - far);
+        return L_SampleShadowDirNear(LIGHT_ARG Pws, fadeDist, eyeDist, NoL, diskRot) - (1.0 - d) * (1.0 - far);
     }
 #endif
-    return L_SampleShadowDirNear(light, Pws, fadeDist, eyeDist, NoL, diskRot);
+    return L_SampleShadowDirNear(LIGHT_ARG Pws, fadeDist, eyeDist, NoL, diskRot);
 }
 
 // The near sun shadow at Pws, shared by every caller. fadeDist: the distance of the range fade.
@@ -408,7 +408,7 @@ float L_SampleShadowDir(Light light, vec3 Pws, float fadeDist, float eyeDist, fl
 // so the pixel still fetches 8 taps (L_SUN_CASCADE_BLEND false: no band, cascade k alone). Each
 // side takes its own min/max early-out (its tile fetches cost less than its taps).
 // Unless cascaded (shadowCascades <= 1), the old single-map path.
-float L_SampleShadowDirNear(Light light, vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot)
+float L_SampleShadowDirNear(LIGHT_PARAM vec3 Pws, float fadeDist, float eyeDist, float NoL, mat2 diskRot)
 {
     if (light.shadowCascades <= 1)
     {
@@ -420,50 +420,50 @@ float L_SampleShadowDirNear(Light light, vec3 Pws, float fadeDist, float eyeDist
         bool done;
         float shadow = L_ShadowDirMinMax(projCoords, compareDepth, light.shadowLayer, light.shadowSoftness, done);
         if (!done) shadow = L_ShadowDirTaps(projCoords, compareDepth, light.shadowLayer, light.shadowSoftness, diskRot);
-        return L_ShadowDirFade(light, projCoords, fadeDist, shadow);
+        return L_ShadowDirFade(LIGHT_ARG projCoords, fadeDist, shadow);
     }
 
-    return L_SampleShadowDirCascade(light, Pws, fadeDist, eyeDist, L_CascadeIndex(light, eyeDist), NoL, diskRot);
+    return L_SampleShadowDirCascade(LIGHT_ARG Pws, fadeDist, eyeDist, L_CascadeIndex(LIGHT_ARG eyeDist), NoL, diskRot);
 }
 
 // The cascaded part of L_SampleShadowDir with the cascade k given (shadowCascades > 1),
 // so the fog march can carry k along its ray instead of choosing it at every step
-float L_SampleShadowDirCascade(Light light, vec3 Pws, float fadeDist, float eyeDist, int k, float NoL, mat2 diskRot)
+float L_SampleShadowDirCascade(LIGHT_PARAM vec3 Pws, float fadeDist, float eyeDist, int k, float NoL, mat2 diskRot)
 {
     float compareA;
-    vec3 projA = L_CascadeProj(light, k, Pws, NoL, compareA);
+    vec3 projA = L_CascadeProj(LIGHT_ARG k, Pws, NoL, compareA);
     float shadow;
 
-    float bandStart = L_CascadeEnd(light, k) * (1.0 - SHADOW_CASCADE_BAND);
+    float bandStart = L_CascadeEnd(LIGHT_ARG k) * (1.0 - SHADOW_CASCADE_BAND);
     if (L_SUN_CASCADE_BLEND && k < light.shadowCascades - 1 && eyeDist > bandStart)
     {
-        float b = smoothstep(bandStart, L_CascadeEnd(light, k), eyeDist);
+        float b = smoothstep(bandStart, L_CascadeEnd(LIGHT_ARG k), eyeDist);
         float compareB;
-        vec3 projB = L_CascadeProj(light, k + 1, Pws, NoL, compareB);
-        float softA = L_CascadeSoftness(light, k), softB = L_CascadeSoftness(light, k + 1);
+        vec3 projB = L_CascadeProj(LIGHT_ARG k + 1, Pws, NoL, compareB);
+        float softA = L_CascadeSoftness(LIGHT_ARG k), softB = L_CascadeSoftness(LIGHT_ARG k + 1);
         // A side whose min/max test decides it returns exactly its taps' mean (0 or 1)
         bool doneA, doneB;
-        float visA = L_ShadowDirMinMax(projA, compareA, L_CascadeLayer(light, k), softA, doneA);
-        if (!doneA) visA = L_SunWide(softA) ? L_ShadowDirTapsWide(projA, compareA, L_CascadeLayer(light, k), softA, diskRot, 0, 2)
-                                            : L_ShadowDirTapsEven(projA, compareA, L_CascadeLayer(light, k), softA, diskRot);
-        float visB = L_ShadowDirMinMax(projB, compareB, L_CascadeLayer(light, k + 1), softB, doneB);
-        if (!doneB) visB = L_SunWide(softB) ? L_ShadowDirTapsWide(projB, compareB, L_CascadeLayer(light, k + 1), softB, diskRot, 1, 2)
-                                            : L_ShadowDirTapsOdd(projB, compareB, L_CascadeLayer(light, k + 1), softB, diskRot);
+        float visA = L_ShadowDirMinMax(projA, compareA, L_CascadeLayer(LIGHT_ARG k), softA, doneA);
+        if (!doneA) visA = L_SunWide(softA) ? L_ShadowDirTapsWide(projA, compareA, L_CascadeLayer(LIGHT_ARG k), softA, diskRot, 0, 2)
+                                            : L_ShadowDirTapsEven(projA, compareA, L_CascadeLayer(LIGHT_ARG k), softA, diskRot);
+        float visB = L_ShadowDirMinMax(projB, compareB, L_CascadeLayer(LIGHT_ARG k + 1), softB, doneB);
+        if (!doneB) visB = L_SunWide(softB) ? L_ShadowDirTapsWide(projB, compareB, L_CascadeLayer(LIGHT_ARG k + 1), softB, diskRot, 1, 2)
+                                            : L_ShadowDirTapsOdd(projB, compareB, L_CascadeLayer(LIGHT_ARG k + 1), softB, diskRot);
         shadow = mix(visA, visB, b);
     }
     else
     {
         bool done;
-        float softness = L_CascadeSoftness(light, k);
-        shadow = L_ShadowDirMinMax(projA, compareA, L_CascadeLayer(light, k), softness, done);
-        if (!done) shadow = L_SunWide(softness) ? L_ShadowDirTapsWide(projA, compareA, L_CascadeLayer(light, k), softness, diskRot, 0, 1)
-                                                : L_ShadowDirTaps(projA, compareA, L_CascadeLayer(light, k), softness, diskRot);
+        float softness = L_CascadeSoftness(LIGHT_ARG k);
+        shadow = L_ShadowDirMinMax(projA, compareA, L_CascadeLayer(LIGHT_ARG k), softness, done);
+        if (!done) shadow = L_SunWide(softness) ? L_ShadowDirTapsWide(projA, compareA, L_CascadeLayer(LIGHT_ARG k), softness, diskRot, 0, 1)
+                                                : L_ShadowDirTaps(projA, compareA, L_CascadeLayer(LIGHT_ARG k), softness, diskRot);
     }
 
-    return L_ShadowDirFade(light, projA, fadeDist, shadow);
+    return L_ShadowDirFade(LIGHT_ARG projA, fadeDist, shadow);
 }
 
-float L_SampleShadowSpot(Light light, vec3 Pws, float NoL, mat2 diskRot)
+float L_SampleShadowSpot(LIGHT_PARAM vec3 Pws, float NoL, mat2 diskRot)
 {
     vec4 Pls = light.viewProj * vec4(Pws, 1.0);
     vec3 projCoords = Pls.xyz / Pls.w * 0.5 + 0.5;
@@ -496,7 +496,7 @@ float L_ShadowOmniTap(int tier, vec4 coord, float compareDepth)
 #define L_ShadowOmniTap(tier, coord, compareDepth) CubeArrayTextureShadow(uShadowOmniTex, coord, compareDepth)
 #endif
 
-float L_SampleShadowOmni(Light light, vec3 Pws, float NoL, mat2 diskRot)
+float L_SampleShadowOmni(LIGHT_PARAM vec3 Pws, float NoL, mat2 diskRot)
 {
     vec3 lightToFrag = Pws - light.position;
     float currentDepth = length(lightToFrag);
@@ -516,3 +516,7 @@ float L_SampleShadowOmni(Light light, vec3 Pws, float NoL, mat2 diskRot)
 
     return mix(1.0, shadow, light.shadowOpacity);
 }
+
+#ifndef MAX_LIGHTS_FORWARD
+#undef light    // (ubo/light.glsl: the name is the includer's again)
+#endif

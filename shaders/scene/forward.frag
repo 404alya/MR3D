@@ -135,7 +135,40 @@ void main()
 
     for (int i = 0; i < uNumLights; i++)
     {
-        Light light = uLights[i];
+        // Every member of its own (ubo/light.glsl): Qualcomm's compiler fails on `light = uLights[i]`
+        // ("Unknown named pointer type or missing metadata"), Mali's crashes on a function that returns a light
+        Light light;
+        light.viewProj = uLights[i].viewProj;
+        light.color = uLights[i].color;
+        light.position = uLights[i].position;
+        light.direction = uLights[i].direction;
+        light.energy = uLights[i].energy;
+        light.specular = uLights[i].specular;
+        light.range = uLights[i].range;
+        light.falloff = uLights[i].falloff;
+        light.innerCutOff = uLights[i].innerCutOff;
+        light.outerCutOff = uLights[i].outerCutOff;
+        light.fogEnergy = uLights[i].fogEnergy;
+        light.shadowSoftness = uLights[i].shadowSoftness;
+        light.shadowOpacity = uLights[i].shadowOpacity;
+        light.shadowDepthBias = uLights[i].shadowDepthBias;
+        light.shadowSlopeBias = uLights[i].shadowSlopeBias;
+        light.shadowFar = uLights[i].shadowFar;
+        light.shadowLayer = uLights[i].shadowLayer;
+        light.type = uLights[i].type;
+        light.shadowTier = uLights[i].shadowTier;
+        light.shadowCascades = uLights[i].shadowCascades;
+        light.fill = uLights[i].fill;
+        light.clipMin = uLights[i].clipMin;
+        light.clipMax = uLights[i].clipMax;
+        light.cascadeViewProj[0] = uLights[i].cascadeViewProj[0];
+        light.cascadeViewProj[1] = uLights[i].cascadeViewProj[1];
+        light.cascadeViewProj[2] = uLights[i].cascadeViewProj[2];
+        light.cascadeLayer = uLights[i].cascadeLayer;
+        light.cascadeEnd = uLights[i].cascadeEnd;
+        light.cascadeDepthBias = uLights[i].cascadeDepthBias;
+        light.cascadeSlopeBias = uLights[i].cascadeSlopeBias;
+        light.cascadeSoftness = uLights[i].cascadeSoftness;
 
         // Outside the light's clip box: no light
         if (any(lessThan(vPosition, light.clipMin)) || any(greaterThan(vPosition, light.clipMax))) continue;
@@ -208,9 +241,9 @@ void main()
         {
             switch (light.type)
             {
-            case LIGHT_DIR:  shadow *= L_SampleShadowDir(light, vPosition, vLinearDepth, length(vPosition - uViewPosition), NoL, diskRot); break;
-            case LIGHT_SPOT: shadow *= L_SampleShadowSpot(light, vPosition, NoL, diskRot); break;
-            case LIGHT_OMNI: shadow *= L_SampleShadowOmni(light, vPosition, NoL, diskRot); break;
+            case LIGHT_DIR:  shadow *= L_SampleShadowDir(LIGHT_ARG vPosition, vLinearDepth, length(vPosition - uViewPosition), NoL, diskRot); break;
+            case LIGHT_SPOT: shadow *= L_SampleShadowSpot(LIGHT_ARG vPosition, NoL, diskRot); break;
+            case LIGHT_OMNI: shadow *= L_SampleShadowOmni(LIGHT_ARG vPosition, NoL, diskRot); break;
             }
         }
 

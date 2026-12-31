@@ -55,7 +55,12 @@ float TIME = 0.0;
 // Internal Stage
 // ================================
 
-#define vertex()
+// R3D puts the user's code in place of the first line. (A function, not an empty macro: Qualcomm's
+// compiler takes no macro without parameters)
+#define R3D_NO_USER_VERTEX
+#ifdef R3D_NO_USER_VERTEX
+void vertex() {}
+#endif
 
 void SceneVertex()
 {

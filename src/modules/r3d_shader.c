@@ -34,6 +34,7 @@
 #include <shaders/blur_up.frag.h>
 #include <shaders/pyramid.frag.h>
 #include <shaders/shadow_minmax.frag.h>
+#include <shaders/depth_copy.frag.h>
 #include <shaders/texture_bc7.frag.h>
 #include <shaders/fog_sunvol.frag.h>
 #include <shaders/ssao.frag.h>
@@ -253,12 +254,15 @@ static GLuint compile_shader(const char* source, GLenum shaderType)
     // OpenGL ES 3.2 compiles them as its own version, which has samplerCubeArray
     // (lib/cube_array.glsl tests the version)
     const char* prelude = strchr(ES_PRELUDE_GLSL, '\n');
+    // The second output of a shader that tests R3D_DUAL_SOURCE (vfog_compose.frag). Only there: with the
+    // extension on, Qualcomm's compiler refuses every output above location 0
+    bool dualSource = strstr(source, "R3D_DUAL_SOURCE") && r3d_driver_check_ext(R3D_EXT_BLEND_FUNC_EXTENDED);
     const char* sources[9] = {
         r3d_gles_cube_arrays ? "#version 320 es" : "#version 300 es",
+        dualSource ? "\n#extension GL_EXT_blend_func_extended : enable\n#define R3D_DUAL_SOURCE" : "",   // (before any statement)
         prelude ? prelude : "",
         r3d_gles_cube_arrays ? "\nprecision highp samplerCubeArray;\nprecision highp samplerCubeArrayShadow;" : "",
         r3d_driver_check_ext("GL_EXT_depth_clamp") ? "" : "\n#define R3D_NO_DEPTH_CLAMP",
-        r3d_driver_check_ext(R3D_EXT_BLEND_FUNC_EXTENDED) ? "\n#define R3D_DUAL_SOURCE" : "",
         hint_defines(),     //
         R3D_SUN_MINMAX ? "" : "\n#define R3D_NO_SUN_MINMAX",               //
         r3d_target_max_count() < 6 ? "\n#define R3D_FOUR_TARGETS" : "",    //
@@ -495,6 +499,19 @@ bool r3d_shader_load_prepare_shadow_minmax(r3d_shader_custom_t* custom)
     USE_SHADER(shadowMinMax);
     SET_SAMPLER(shadowMinMax, uShadowTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
     SET_SAMPLER(shadowMinMax, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+
+    return true;
+}
+
+bool r3d_shader_load_prepare_depth_copy(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    DECL_SHADER(r3d_shader_prepare_depth_copy_t, prepare, depthCopy);
+    LOAD_SHADER(depthCopy, SCREEN_VERT, DEPTH_COPY_FRAG);
+
+    USE_SHADER(depthCopy);
+    SET_SAMPLER(depthCopy, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
 
     return true;
 }
@@ -2353,6 +2370,7 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(prepare.blurUp);
     UNLOAD_SHADER(prepare.pyramid);
     UNLOAD_SHADER(prepare.shadowMinMax);
+    UNLOAD_SHADER(prepare.depthCopy);
     UNLOAD_SHADER(prepare.textureBc7);
     UNLOAD_SHADER(prepare.fogSunVol);
     UNLOAD_SHADER(prepare.downsample);
@@ -2977,14 +2995,14 @@ bool shader_source_build(const char** vsOut, const char** fsOut, r3d_stack_t** s
     *vsOut = shader_stage_build(
         stack, desc->vsTemplate,
         desc->vsDefines, desc->vsDefineCount,
-        desc->userCode, "void vertex()", "#define vertex()"
+        desc->userCode, "void vertex()", "#define R3D_NO_USER_VERTEX"
     );
     if (*vsOut == NULL) return false;
 
     *fsOut = shader_stage_build(
         stack, desc->fsTemplate,
         desc->fsDefines, desc->fsDefineCount,
-        desc->userCode, "void fragment()", "#define fragment()"
+        desc->userCode, "void fragment()", "#define R3D_NO_USER_FRAGMENT"
     );
     if (*fsOut == NULL) return false;
 

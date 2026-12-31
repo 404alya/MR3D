@@ -263,7 +263,7 @@ void SunLight(vec3 P, vec3 N, vec3 albedo, vec4 orm, out vec3 diffOut, out vec3 
         mat2 diskRot = L_ShadowDebandingMatrix(gl_FragCoord.xy);
         float eyeDist = length(P - uView.position);
         // Looked up uSunNormalOffset out along the normal (0: at P, as R3D does)
-        shadowOut = L_SampleShadowDir(uLight, P + N * uSunNormalOffset, eyeDist, eyeDist, NoL, diskRot);
+        shadowOut = L_SampleShadowDir(LIGHT_ARG P + N * uSunNormalOffset, eyeDist, eyeDist, NoL, diskRot);
         shadowValid = 1.0;
     }
 

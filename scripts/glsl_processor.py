@@ -144,7 +144,8 @@ def process_shader(filepath, include_dirs=None):
     shader_content = normalize_spaces(shader_content)
     shader_content = optimize_float_literals(shader_content)
 
-    return shader_content
+    # The last line ends too: Qualcomm's compiler refuses an #endif that the text ends with
+    return shader_content.rstrip() + "\n"
 
 def compress_shader(shader_content):
     """Compresses the content with zlib (DEFLATE) then encodes in base64"""

@@ -99,9 +99,9 @@ float VFog_SunVisibility(vec3 Pws, float fadeDist, float t, inout int k, mat2 di
         float distFade = smoothstep(uLight.range, uLight.range * 0.75, fadeDist);
         return mix(1.0, shadow, distFade * uLight.shadowOpacity);
     }
-    if (uLight.shadowCascades <= 1) return L_SampleShadowDir(uLight, Pws, fadeDist, t, 1.0, diskRot);
-    while (k < uLight.shadowCascades - 1 && t > L_CascadeEnd(uLight, k)) k++;
-    return L_SampleShadowDirCascade(uLight, Pws, fadeDist, t, k, 1.0, diskRot);
+    if (uLight.shadowCascades <= 1) return L_SampleShadowDir(LIGHT_ARG Pws, fadeDist, t, 1.0, diskRot);
+    while (k < uLight.shadowCascades - 1 && t > L_CascadeEnd(LIGHT_ARG k)) k++;
+    return L_SampleShadowDirCascade(LIGHT_ARG Pws, fadeDist, t, k, 1.0, diskRot);
 }
 
 // Distance fade of the fog density: 1 up to
@@ -330,8 +330,8 @@ void main()
             switch (uLight.type)
             {
             case LIGHT_DIR:  visibility *= VFog_SunVisibility(marchPos, fragDist, tStart + l, sunCascade, diskRot); break;
-            case LIGHT_SPOT: visibility *= L_SampleShadowSpot(uLight, marchPos, 1.0, diskRot); break;
-            case LIGHT_OMNI: visibility *= L_SampleShadowOmni(uLight, marchPos, 1.0, diskRot); break;
+            case LIGHT_SPOT: visibility *= L_SampleShadowSpot(LIGHT_ARG marchPos, 1.0, diskRot); break;
+            case LIGHT_OMNI: visibility *= L_SampleShadowOmni(LIGHT_ARG marchPos, 1.0, diskRot); break;
             }
         }
 
