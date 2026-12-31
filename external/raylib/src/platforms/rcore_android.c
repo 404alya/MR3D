@@ -62,6 +62,7 @@ typedef struct {
     struct android_poll_source *source; // Android events polling source
     bool appEnabled;                    // Flag to detect if app is active ** = true
     bool contextRebindRequired;         // Used to know context rebind required
+    bool deviceFailed;                  // Changed for R3D: the graphics device could not be made: InitWindow() returns
 
     // Display data
     EGLDisplay device;                  // Native display device (physical screen connection)
@@ -700,6 +701,7 @@ void PollInputEvents(void)
         if (platform.app->destroyRequested != 0)
         {
             CORE.Window.shouldClose = true;
+            break;      // Changed for R3D: a paused activity would wait here for an event that never comes
         }
     }
 }
@@ -773,7 +775,8 @@ int InitPlatform(void)
     int pollEvents = 0;
 
     // Wait for window to be initialized (display and context)
-    while (!CORE.Window.ready)
+    // Changed for R3D: or until that has failed, or the system closes the activity (it waited forever before)
+    while (!CORE.Window.ready && !platform.deviceFailed && (platform.app->destroyRequested == 0))
     {
         // Process events until we reach TIMEOUT, which indicates no more events queued.
         while ((pollResult = ALooper_pollOnce(0, NULL, &pollEvents, (void**)&platform.source)) > ALOOPER_POLL_TIMEOUT)
@@ -786,7 +789,7 @@ int InitPlatform(void)
         }
     }
 
-    return 0;
+    return CORE.Window.ready? 0 : -1;
 }
 
 // Close platform
@@ -841,6 +844,7 @@ static int InitGraphicsDevice(void)
     const EGLint framebufferAttribs[] =
     {
         EGL_RENDERABLE_TYPE, (rlGetVersion() == RL_OPENGL_ES_30)? EGL_OPENGL_ES3_BIT : EGL_OPENGL_ES2_BIT,      // Type of context support
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,     // Changed for R3D: a pbuffer stands in for a lost window
         EGL_RED_SIZE, 8,            // RED color bit depth (alternative: 5)
         EGL_GREEN_SIZE, 8,          // GREEN color bit depth (alternative: 6)
         EGL_BLUE_SIZE, 8,           // BLUE color bit depth (alternative: 5)
@@ -854,7 +858,7 @@ static int InitGraphicsDevice(void)
 
     const EGLint contextAttribs[] =
     {
-        EGL_CONTEXT_CLIENT_VERSION, 2,
+        EGL_CONTEXT_CLIENT_VERSION, (rlGetVersion() == RL_OPENGL_ES_30)? 3 : 2,     // Changed for R3D: was always 2
         EGL_NONE
     };
 
@@ -877,7 +881,12 @@ static int InitGraphicsDevice(void)
     }
 
     // Get an appropriate EGL framebuffer configuration
-    eglChooseConfig(platform.device, framebufferAttribs, &platform.config, 1, &numConfigs);
+    // Changed for R3D: checked
+    if ((eglChooseConfig(platform.device, framebufferAttribs, &platform.config, 1, &numConfigs) == EGL_FALSE) || (numConfigs < 1))
+    {
+        TRACELOG(LOG_WARNING, "DISPLAY: No EGL configuration for this version of OpenGL ES (error 0x%04x)", eglGetError());
+        return -1;
+    }
 
     // Set rendering API
     eglBindAPI(EGL_OPENGL_ES_API);
@@ -886,7 +895,7 @@ static int InitGraphicsDevice(void)
     platform.context = eglCreateContext(platform.device, platform.config, EGL_NO_CONTEXT, contextAttribs);
     if (platform.context == EGL_NO_CONTEXT)
     {
-        TRACELOG(LOG_WARNING, "DISPLAY: Failed to create EGL context");
+        TRACELOG(LOG_WARNING, "DISPLAY: Failed to create EGL context (error 0x%04x)", eglGetError());
         return -1;
     }
 
@@ -972,8 +981,13 @@ static void AndroidCommandCallback(struct android_app *app, int32_t cmd)
                         displayFormat);
 
                     // Recreate display surface and re-attach OpenGL context
+                    EGLSurface onePixel = platform.surface;     // Changed for R3D: see APP_CMD_TERM_WINDOW
                     platform.surface = eglCreateWindowSurface(platform.device, platform.config, app->window, NULL);
-                    eglMakeCurrent(platform.device, platform.surface, platform.surface, platform.context);
+                    if (eglMakeCurrent(platform.device, platform.surface, platform.surface, platform.context) == EGL_FALSE)
+                    {
+                        TRACELOG(LOG_WARNING, "DISPLAY: Failed to attach the context to the new window (error 0x%04x)", eglGetError());
+                    }
+                    if (onePixel != EGL_NO_SURFACE) eglDestroySurface(platform.device, onePixel);
 
                     platform.contextRebindRequired = false;
                 }
@@ -983,7 +997,12 @@ static void AndroidCommandCallback(struct android_app *app, int32_t cmd)
                     CORE.Window.display.height = ANativeWindow_getHeight(platform.app->window);
 
                     // Initialize graphics device (display device and OpenGL context)
-                    InitGraphicsDevice();
+                    // Changed for R3D: without one there is nothing to set up; InitWindow() returns, IsWindowReady() is false
+                    if (InitGraphicsDevice() != 0)
+                    {
+                        platform.deviceFailed = true;
+                        break;
+                    }
 
                     // Initialize OpenGL context (states and resources)
                     // NOTE: CORE.Window.currentFbo.width and CORE.Window.currentFbo.height not used, just stored as globals in rlgl
@@ -1066,13 +1085,14 @@ static void AndroidCommandCallback(struct android_app *app, int32_t cmd)
             // NOTE 3: In some cases (too many context loaded), OS could unload context automatically... :(
             if (platform.device != EGL_NO_DISPLAY)
             {
-                eglMakeCurrent(platform.device, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-
-                if (platform.surface != EGL_NO_SURFACE)
-                {
-                    eglDestroySurface(platform.device, platform.surface);
-                    platform.surface = EGL_NO_SURFACE;
-                }
+                // Changed for R3D: the context stays current, on a surface of one pixel, until the next window: a program
+                // that handles the system's messages while it loads can go on loading
+                EGLSurface window = platform.surface;
+                const EGLint onePixel[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+                platform.surface = eglCreatePbufferSurface(platform.device, platform.config, onePixel);
+                eglMakeCurrent(platform.device, platform.surface, platform.surface,
+                               (platform.surface != EGL_NO_SURFACE)? platform.context : EGL_NO_CONTEXT);
+                if (window != EGL_NO_SURFACE) eglDestroySurface(platform.device, window);
 
                 platform.contextRebindRequired = true;
             }

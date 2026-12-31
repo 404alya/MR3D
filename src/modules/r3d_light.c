@@ -149,7 +149,7 @@ static bool shadow_array_expand(r3d_light_shadow_array_t *arr,
     glBindFramebuffer(GL_FRAMEBUFFER, arr->framebuffer);
 
     int facesPerLayer = (arr->target == GL_TEXTURE_CUBE_MAP_ARRAY) ? 6 : 1;
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // OpenGL ES copies depth between textures only by a blit
     GLuint newFramebuffer = 0;
     glGenFramebuffers(1, &newFramebuffer);

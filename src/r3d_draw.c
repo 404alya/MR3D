@@ -69,6 +69,27 @@
 
 #ifdef R3D_GPU_PROFILER
 
+#ifdef R3D_GLES
+// OpenGL ES has these queries as an extension (GL_EXT_disjoint_timer_query, not in browsers), its
+// functions only by name. Without it the profiler can't be turned on.
+#include <EGL/egl.h>
+#define GL_TIME_ELAPSED GL_TIME_ELAPSED_EXT
+#define GL_TIMESTAMP    GL_TIMESTAMP_EXT
+static PFNGLQUERYCOUNTEREXTPROC prof_query_counter;
+static PFNGLGETQUERYOBJECTUI64VEXTPROC prof_query_u64;
+#define glQueryCounter prof_query_counter
+#define glGetQueryObjectui64v prof_query_u64
+static bool prof_load(void)
+{
+    if (!r3d_driver_check_ext("GL_EXT_disjoint_timer_query")) return false;
+    prof_query_counter = (PFNGLQUERYCOUNTEREXTPROC)eglGetProcAddress("glQueryCounterEXT");
+    prof_query_u64 = (PFNGLGETQUERYOBJECTUI64VEXTPROC)eglGetProcAddress("glGetQueryObjectui64vEXT");
+    return prof_query_counter && prof_query_u64;
+}
+#else
+static bool prof_load(void) { return true; }
+#endif
+
 #define PROF_RING  4    //< frames in flight; drivers queue at most ~3, so a full ring never stalls
 #define PROF_QUEUE 16   //< finished results waiting for R3D_PopProfilerFrame()
 
@@ -429,7 +450,16 @@ void R3D_End(void)
     r3d_driver_set_depth_mask(GL_TRUE);
     r3d_driver_set_stencil_mask(0xFF);
 
-    R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_GBUFFER, R3D_TARGET_SPECULAR, R3D_TARGET_SCENE_0);
+    // Where the geometry is drawn in two rounds (few targets: phones), each target is cleared
+    // in the framebuffer that draws into it first, right before: a tile-based GPU then starts its tiles
+    // empty instead of storing the cleared targets and reading them back. The rest: pass_scene_geometry
+    // (depth, radiance) and clear_late (scene)
+    if (hasOpaque && r3d_target_max_count() < 6)
+    {
+        R3D_TARGET_BIND_CLEAR(0, false, R3D_TARGET_SPECULAR);
+        R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_ALBEDO, R3D_TARGET_NORMAL, R3D_TARGET_GEOM_NORMAL, R3D_TARGET_ORM);
+    }
+    else R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_GBUFFER, R3D_TARGET_SPECULAR, R3D_TARGET_SCENE_0);
 
     /* --- Deferred path for opaques and decals --- */
 
@@ -2394,6 +2424,10 @@ void pass_scene_shadows(void)
 // and the sun read stale tiles with the fog off)
 void pass_scene_shadow_minmax(void)
 {
+#if defined(R3D_GLES) && !R3D_SUN_MINMAX
+    return;     // No shader reads the tiles
+#endif
+
     // Nothing is gated on the fog here: the sun's ambient pass reads the tiles too
     uint32_t layerCount = r3d_light_shadow_layer_count(R3D_LIGHT_DIR);
     if (r3d_light_shadow_minmax_map() == 0 || layerCount == 0) return;
@@ -2418,7 +2452,7 @@ void pass_scene_shadow_minmax(void)
     r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SHADOW_DIR, r3d_light_shadow_map(R3D_LIGHT_DIR));
     glActiveTexture(GL_TEXTURE0 + r3d_shader_sampler_unit(R3D_SHADER_SAMPLER_SHADOW_DIR));
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_NONE);
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // In OpenGL ES a depth texture without compare mode must not be filtered
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -2464,7 +2498,7 @@ void pass_scene_shadow_minmax(void)
     // r3d_shader_bind_sampler() resets the active unit, so select the shadow map again
     glActiveTexture(GL_TEXTURE0 + r3d_shader_sampler_unit(R3D_SHADER_SAMPLER_SHADOW_DIR));
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 #endif
@@ -2678,7 +2712,12 @@ void pass_scene_geometry(void)
     if (twoParts)
     {
         geometrySecondPart = true;
-        R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_DEPTH, R3D_TARGET_RADIANCE);
+        // (the colors only: the first round's depth buffer stays, and this round tests against it)
+        r3d_driver_set_depth_mask(GL_FALSE);
+        r3d_driver_set_stencil_mask(0x00);
+        R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_DEPTH, R3D_TARGET_RADIANCE);
+        r3d_driver_set_depth_mask(GL_TRUE);
+        r3d_driver_set_stencil_mask(0xFF);
         R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE_INST, R3D_RENDER_LIST_OPAQUE)
         {
             bool prepassed = R3D.depthPrepass && geometry_call_prepassable(call);
@@ -2718,7 +2757,7 @@ void pass_scene_decals(void)
     //        but this channel now stores the material specular (F0) written during the geometry
     //        pass. We mask alpha writes to preserve the underlying specular, at the cost of
     //        making orm.specular ineffective for decals.
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // WebGL 2 masks all targets alike; none of the others has an alpha in use
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 #else
@@ -2730,7 +2769,7 @@ void pass_scene_decals(void)
         raster_decal(call);
     }
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 #else
     glColorMaski(2, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -3225,6 +3264,14 @@ void pass_deferred_lights(void)
     r3d_driver_disable(GL_SCISSOR_TEST);
 }
 
+// The scene target is bound for the first time in this frame: cleared here where R3D_End left it out
+static void clear_late(void)
+{
+    if (r3d_target_max_count() >= 6) return;
+    const float zero[4] = {0};
+    glClearBufferfv(GL_COLOR, 0, zero);
+}
+
 void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d_target_t ssgiSource, r3d_target_t composeTarget)
 {
     /* --- Setup OpenGL pipeline --- */
@@ -3247,6 +3294,7 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
         r3d_driver_disable(GL_BLEND);
         r3d_driver_set_stencil_mask(0x00);
         R3D_TARGET_BIND_LOAD(0, true, composeTarget);
+        clear_late();
     }
     else
     {
@@ -3256,64 +3304,70 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
         R3D_TARGET_BIND_LOAD(0, true, R3D_TARGET_RADIANCE, R3D_TARGET_SPECULAR);
     }
     // [1] knows the box probes and where the ambient map lies beside their pictures
-    int boxes = R3D_MOD_ENV.boxSize > 0;
-    R3D_SHADER_USE(deferred.ambient[boxes]);
+    int program = R3D_MOD_ENV.boxSize > 0 ? R3D_AMBIENT_BOXES : 0;
+#if defined(R3D_GLES) && !defined(R3D_WEB)
+    // Without what this frame has switched off
+    if (ssaoSource == R3D_TARGET_INVALID && ssilSource == R3D_TARGET_INVALID && ssgiSource == R3D_TARGET_INVALID
+        && !r3d_env_has_any_probes()) program |= R3D_AMBIENT_PLAIN;
+    if (worldAo.texture == 0) program |= R3D_AMBIENT_NO_AO_VOLUME;
+#endif
+    R3D_SHADER_USE(deferred.ambient[program]);
 
-    R3D_SHADER_SET_INT(deferred.ambient[boxes], uCompose, compose ? 1 : 0);
+    R3D_SHADER_SET_INT(deferred.ambient[program], uCompose, compose ? 1 : 0);
     if (compose)
     {
-        R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uRadianceTex, r3d_target_get_level(R3D_TARGET_RADIANCE, 0));
-        R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uSpecularTex, r3d_target_get_level(R3D_TARGET_SPECULAR, 0));
+        R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uRadianceTex, r3d_target_get_level(R3D_TARGET_RADIANCE, 0));
+        R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uSpecularTex, r3d_target_get_level(R3D_TARGET_SPECULAR, 0));
     }
 
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uAlbedoTex, r3d_target_get_level(R3D_TARGET_ALBEDO, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 0));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uSsaoTex, r3d_target_get_or_null(ssaoSource));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uSsilTex, r3d_target_get_or_null(ssilSource));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uSsgiTex, r3d_target_get_or_null(ssgiSource));
-    R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uAlbedoTex, r3d_target_get_level(R3D_TARGET_ALBEDO, 0));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 0));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uSsaoTex, r3d_target_get_or_null(ssaoSource));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uSsilTex, r3d_target_get_or_null(ssilSource));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uSsgiTex, r3d_target_get_or_null(ssgiSource));
+    R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uOrmTex, r3d_target_get_level(R3D_TARGET_ORM, 0));
 
     // Baked world occlusion
-    R3D_SHADER_SET_INT(deferred.ambient[boxes], uWorldAoEnabled, worldAo.texture != 0 ? 1 : 0);
+    R3D_SHADER_SET_INT(deferred.ambient[program], uWorldAoEnabled, worldAo.texture != 0 ? 1 : 0);
     if (worldAo.texture != 0)
     {
-        R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uWorldAoTex, worldAo.texture);
-        R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uWorldAoMin, worldAo.min);
-        R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uWorldAoInvExtent, worldAo.invExtent);
-        R3D_SHADER_SET_VEC2(deferred.ambient[boxes], uWorldAoDecode, worldAo.decode);
-        R3D_SHADER_SET_FLOAT(deferred.ambient[boxes], uWorldAoIntensity, worldAo.intensity);
+        R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uWorldAoTex, worldAo.texture);
+        R3D_SHADER_SET_VEC3(deferred.ambient[program], uWorldAoMin, worldAo.min);
+        R3D_SHADER_SET_VEC3(deferred.ambient[program], uWorldAoInvExtent, worldAo.invExtent);
+        R3D_SHADER_SET_VEC2(deferred.ambient[program], uWorldAoDecode, worldAo.decode);
+        R3D_SHADER_SET_FLOAT(deferred.ambient[program], uWorldAoIntensity, worldAo.intensity);
     }
 
     // Baked sky visibility
-    R3D_SHADER_SET_INT(deferred.ambient[boxes], uSkyVisEnabled, skyVis.texture != 0 ? 1 : 0);
+    R3D_SHADER_SET_INT(deferred.ambient[program], uSkyVisEnabled, skyVis.texture != 0 ? 1 : 0);
     if (skyVis.texture != 0)
     {
-        R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uSkyVisTex, skyVis.texture);
-        R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uSkyVisMin, skyVis.min);
-        R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uSkyVisInvExtent, skyVis.invExtent);
-        R3D_SHADER_SET_VEC3(deferred.ambient[boxes], uSkyVisParams, skyVis.params);
+        R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uSkyVisTex, skyVis.texture);
+        R3D_SHADER_SET_VEC3(deferred.ambient[program], uSkyVisMin, skyVis.min);
+        R3D_SHADER_SET_VEC3(deferred.ambient[program], uSkyVisInvExtent, skyVis.invExtent);
+        R3D_SHADER_SET_VEC3(deferred.ambient[program], uSkyVisParams, skyVis.params);
         // The read that doesn't cross walls
-        R3D_SHADER_SET_INT(deferred.ambient[boxes], uSkyEdgeEnabled, skyVis.edges ? 1 : 0);
+        R3D_SHADER_SET_INT(deferred.ambient[program], uSkyEdgeEnabled, skyVis.edges ? 1 : 0);
     }
 
     // The sun, see deferred_sun()
     const r3d_light_data_t* sun = deferred_sun();
-    R3D_SHADER_SET_INT(deferred.ambient[boxes], uSunEnabled, sun != NULL ? 1 : 0);
+    R3D_SHADER_SET_INT(deferred.ambient[program], uSunEnabled, sun != NULL ? 1 : 0);
     if (sun != NULL)
     {
         GLuint minMax = r3d_light_shadow_minmax_map();
         upload_light_block(sun);
-        R3D_SHADER_SET_INT(deferred.ambient[boxes], uSunMinMax, minMax != 0 ? 1 : 0);
-        if (minMax != 0) R3D_SHADER_BIND_SAMPLER(deferred.ambient[boxes], uShadowDirMinMaxTex, minMax);
+        R3D_SHADER_SET_INT(deferred.ambient[program], uSunMinMax, minMax != 0 ? 1 : 0);
+        if (minMax != 0) R3D_SHADER_BIND_SAMPLER(deferred.ambient[program], uShadowDirMinMaxTex, minMax);
         // The sun's far map (layer < 0: none, the shader skips it)
         bool far = sun->shadowLayer >= 0 && sun->farLayer >= 0;
-        R3D_SHADER_SET_VEC4(deferred.ambient[boxes], uSunFar, far
+        R3D_SHADER_SET_VEC4(deferred.ambient[program], uSunFar, far
             ? (Vector4){ sun->farDepthBias, sun->farSlopeBias, sun->farSoftness, (float)sun->farLayer }
             : (Vector4){ 0.0f, 0.0f, 0.0f, -1.0f });
-        if (far) R3D_SHADER_SET_MAT4(deferred.ambient[boxes], uSunFarViewProj, sun->farViewProj);
-        if (far) R3D_SHADER_SET_FLOAT(deferred.ambient[boxes], uSunFarFogDist, sun_far_fog_dist());
-        R3D_SHADER_SET_FLOAT(deferred.ambient[boxes], uSunNormalOffset, sunNormalOffset);
+        if (far) R3D_SHADER_SET_MAT4(deferred.ambient[program], uSunFarViewProj, sun->farViewProj);
+        if (far) R3D_SHADER_SET_FLOAT(deferred.ambient[program], uSunFarFogDist, sun_far_fog_dist());
+        R3D_SHADER_SET_FLOAT(deferred.ambient[program], uSunNormalOffset, sunNormalOffset);
     }
 
     R3D_RENDER_SCREEN();
@@ -3332,6 +3386,7 @@ void pass_deferred_compose(r3d_target_t sceneTarget, r3d_target_t ssrSource)
     r3d_driver_set_depth_func(GL_GREATER);
 
     R3D_TARGET_BIND_LOAD(0, true, sceneTarget);
+    clear_late();
     R3D_SHADER_USE(deferred.compose);
 
     R3D_SHADER_BIND_SAMPLER(deferred.compose, uAlbedoTex, r3d_target_get_level(R3D_TARGET_ALBEDO, 0));
@@ -3433,8 +3488,8 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     // Scene = added light + scene * factor, alpha = fog + alpha (1 - fog),
     // with both factors from the second (dual-source) output, see vfog_compose.frag
     r3d_driver_enable(GL_BLEND);
-#ifdef R3D_WEB
-    bool dualSource = r3d_driver_check_ext("GL_WEBGL_blend_func_extended");
+#ifdef R3D_GLES
+    bool dualSource = r3d_driver_check_ext(R3D_EXT_BLEND_FUNC_EXTENDED);
     if (dualSource)
 #endif
     r3d_driver_set_blend_func_separate(GL_FUNC_ADD, GL_ONE, GL_SRC1_COLOR, GL_ONE, GL_SRC1_ALPHA);
@@ -3442,7 +3497,7 @@ void pass_deferred_volumetric_fog(r3d_target_t sceneTarget)
     R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uRadianceTex, r3d_target_get_level(R3D_TARGET_VFOG_RAD, 1));
     R3D_SHADER_BIND_SAMPLER(deferred.vfogCompose, uDepthTex, r3d_target_get_levels(R3D_TARGET_DEPTH, 0, 1));
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // The same sum in two draws (vfog_compose.frag, TWO_PASSES)
     if (!dualSource)
     {
@@ -3815,7 +3870,7 @@ r3d_target_t pass_post_auto_exposure(r3d_target_t sceneTarget)
 
     /* --- Apply exposure --- */
 
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    R3D_TARGET_BIND_OVER_AND_SWAP_SCENE(sceneTarget);
 
     R3D_SHADER_USE(post.autoExposure);
     R3D_SHADER_BIND_SAMPLER(post.autoExposure, uSceneTex, sceneSourceID);
@@ -3847,7 +3902,7 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
 
 r3d_target_t pass_post_output(r3d_target_t sceneTarget, bool bloomFused)
 {
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    R3D_TARGET_BIND_OVER_AND_SWAP_SCENE(sceneTarget);
     R3D_SHADER_USE(post.output);
 
     R3D_SHADER_BIND_SAMPLER(post.output, uSceneTex, r3d_target_get(sceneTarget));
@@ -3864,7 +3919,7 @@ r3d_target_t pass_post_output(r3d_target_t sceneTarget, bool bloomFused)
 
 r3d_target_t pass_post_fxaa(r3d_target_t sceneTarget)
 {
-    R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
+    R3D_TARGET_BIND_OVER_AND_SWAP_SCENE(sceneTarget);
     R3D_SHADER_USE(post.fxaa[R3D.aaPreset]);
 
     R3D_SHADER_BIND_SAMPLER(post.fxaa[R3D.aaPreset], uSceneTex, r3d_target_get(sceneTarget));
@@ -4266,6 +4321,7 @@ bool R3D_IsProfilerAvailable(void)
 void R3D_SetProfilerEnabled(bool enabled)
 {
     if (enabled == PROF.enabled) return;
+    if (enabled && !prof_load()) return;
     if (!enabled && PROF.created) {
         for (int i = 0; i < PROF_RING; i++) {
             glDeleteQueries(R3D_PROFILER_PASS_COUNT, PROF.slots[i].pass);

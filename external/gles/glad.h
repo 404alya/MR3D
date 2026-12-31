@@ -1,27 +1,43 @@
-/* glad.h -- the OpenGL header of a web build (WebGL 2 through Emscripten's OpenGL ES 3.0).
+/* glad.h -- the OpenGL header of an OpenGL ES 3.0 build: a web build (WebGL 2 through Emscripten) or Android.
  *
  * CMakeLists.txt puts this folder in front of
- * external/glad when the compiler is Emscripten, so every `#include <glad.h>` finds it.
+ * external/glad when the compiler is Emscripten or the Android NDK's, so every `#include <glad.h>` finds it.
  * It declares OpenGL ES 3.0 and adds what R3D's shared code names beyond it:
- *   - enums WebGL 2 has no use for, so tables and switches compile unchanged;
+ *   - enums ES 3.0 has no use for, so tables and switches compile unchanged;
  *   - the few desktop calls with an exact ES equivalent.
  * Calls without an equivalent are left out on purpose: using one is a compile error.
  */
 
-#ifndef R3D_WEB_GLAD_H
-#define R3D_WEB_GLAD_H
+#ifndef R3D_GLES_GLAD_H
+#define R3D_GLES_GLAD_H
 
-#if !defined(__EMSCRIPTEN__)
-#   error "external/gles/glad.h is for Emscripten builds only"
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#   error "external/gles/glad.h is for Emscripten and Android builds only"
 #endif
 
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 
-/* Defined in web builds only: the switch R3D's C code tests (shaders test GL_ES) */
-#define R3D_WEB 1
+/* The switches R3D's C code tests (shaders test GL_ES).
+ * R3D_GLES: what OpenGL ES 3.0 lacks. Both builds take this one path, so it is tested in two places.
+ * R3D_WEB:  only what a browser adds to that (its own header, the names of its extensions) */
+#define R3D_GLES 1
+#ifdef __EMSCRIPTEN__
+#   define R3D_WEB 1
+#   define R3D_EXT_BLEND_FUNC_EXTENDED "GL_WEBGL_blend_func_extended"
+#else
+#   define R3D_EXT_BLEND_FUNC_EXTENDED "GL_EXT_blend_func_extended"
+#endif
 
-/* === Enums WebGL 2 lacks, kept for tables and switches === */
+/* The sun shadow's min/max early-out: it saves time on desktop GPUs, which web builds run on
+ * too, and costs time on a phone's (include/wrap/light.glsl). The picture is the same either way */
+#ifdef R3D_WEB
+#   define R3D_SUN_MINMAX 1
+#else
+#   define R3D_SUN_MINMAX 0
+#endif
+
+/* === Enums OpenGL ES 3.0 lacks, kept for tables and switches === */
 
 #define GL_TEXTURE_1D                   0x0DE0
 #define GL_TEXTURE_CUBE_MAP_ARRAY       0x9009
@@ -42,12 +58,22 @@
  * A 1D texture is a 2D texture of height 1, a cube map array a 2D array with six layers
  * per cube (+X -X +Y -Y +Z -Z, GL's layer-face order); shaders/include/lib/cube_array.glsl
  * chooses the face. The target is a compile-time constant in almost every call.
+ *
+ * OpenGL ES 3.2 (most Android phones) has cube map arrays: there they stay what they are, and the
+ * hardware chooses the face and filters across the edges, which the shader's own code took most of
+ * the ambient pass for. r3d_gles_cube_arrays is set once, before the first texture (r3d_driver_init).
  */
+
+#ifdef R3D_WEB
+#   define r3d_gles_cube_arrays 0       // (WebGL 2 is OpenGL ES 3.0)
+#else
+    extern int r3d_gles_cube_arrays;
+#endif
 
 static inline GLenum r3d_web_target(GLenum target)
 {
     return (target == GL_TEXTURE_1D) ? GL_TEXTURE_2D
-         : (target == GL_TEXTURE_CUBE_MAP_ARRAY) ? GL_TEXTURE_2D_ARRAY : target;
+         : (target == GL_TEXTURE_CUBE_MAP_ARRAY && !r3d_gles_cube_arrays) ? GL_TEXTURE_2D_ARRAY : target;
 }
 
 #define glBindTexture(target, texture)          glBindTexture(r3d_web_target(target), texture)
@@ -65,4 +91,4 @@ static inline GLenum r3d_web_target(GLenum target)
 #define glDepthRange(zNear, zFar)   glDepthRangef((GLfloat)(zNear), (GLfloat)(zFar))
 #define glDrawBuffer(buffer)        do { const GLenum r3d__b = (buffer); glDrawBuffers(1, &r3d__b); } while (0)
 
-#endif // R3D_WEB_GLAD_H
+#endif // R3D_GLES_GLAD_H

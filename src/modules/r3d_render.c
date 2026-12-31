@@ -183,7 +183,7 @@ static bool ebo_grow(int minCapacity)
     GLuint newEbo;
     glGenBuffers(1, &newEbo);
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // WebGL copies index data only between buffers first bound as index buffers
     glBindVertexArray(0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, newEbo);
@@ -570,7 +570,7 @@ static void instances_disable(R3D_InstanceFlags flags)
 static inline void draw_elements(GLenum primitive, r3d_render_range_t indices, int baseVertex)
 {
     const void* start = (void*)(indices.offset * sizeof(GLuint));
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     R3D_UNUSED(baseVertex);
     glDrawElements(primitive, indices.count, GL_UNSIGNED_INT, start);
 #else
@@ -581,7 +581,7 @@ static inline void draw_elements(GLenum primitive, r3d_render_range_t indices, i
 static inline void draw_elements_instanced(GLenum primitive, r3d_render_range_t indices, int baseVertex, int instances)
 {
     const void* start = (void*)(indices.offset * sizeof(GLuint));
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     R3D_UNUSED(baseVertex);
     glDrawElementsInstanced(primitive, indices.count, GL_UNSIGNED_INT, start, instances);
 #else
@@ -593,7 +593,7 @@ static inline void draw_elements_instanced(GLenum primitive, r3d_render_range_t 
 // a draw without instances, and a freed instance buffer fails that check: switch them off
 static inline void instances_release(void)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     if (R3D_MOD_RENDER.instanceState.layout.flags == 0) return;
     memset(&R3D_MOD_RENDER.instanceState, 0, sizeof(R3D_MOD_RENDER.instanceState));
     for (int i = 0; i < R3D_INSTANCE_ATTRIBUTE_COUNT; i++) glDisableVertexAttribArray(10 + i);
@@ -1298,7 +1298,7 @@ void r3d_render_upload_elements(int offset, const GLuint* indices, int count, in
     glBindVertexArray(0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, R3D_MOD_RENDER.globalEbo);
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // No base vertex in WebGL 2 (draw_elements), so the indices carry it
     GLuint chunk[1024];
     for (int done = 0; done < count;)
@@ -1568,7 +1568,7 @@ void r3d_render_multi_flush(void)
 
     const GLsizei* counts = R3D_MOD_RENDER.multiCounts->elements;
     const void* const* starts = R3D_MOD_RENDER.multiStarts->elements;
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     for (GLsizei i = 0; i < draws; i++)
     {
         glDrawElementsInstanced(R3D_MOD_RENDER.multiPrimitive, counts[i], GL_UNSIGNED_INT, starts[i], 1);

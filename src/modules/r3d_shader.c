@@ -21,7 +21,7 @@
 // SHADER CODE INCLUDES
 // ========================================
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 #   include <shaders/es_prelude.glsl.h>     //
 #endif
 #include <shaders/color.frag.h>
@@ -246,19 +246,25 @@ static GLuint compile_shader(const char* source, GLenum shaderType)
         return 0;
     }
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // The shaders are written for "#version 330 core"; WebGL gets the ES
     // prelude (shaders/generic/es_prelude.glsl) in place of that line
     const char* body = strchr(source, '\n');
-    const char* sources[6] = {
-        ES_PRELUDE_GLSL,
+    // OpenGL ES 3.2 compiles them as its own version, which has samplerCubeArray
+    // (lib/cube_array.glsl tests the version)
+    const char* prelude = strchr(ES_PRELUDE_GLSL, '\n');
+    const char* sources[9] = {
+        r3d_gles_cube_arrays ? "#version 320 es" : "#version 300 es",
+        prelude ? prelude : "",
+        r3d_gles_cube_arrays ? "\nprecision highp samplerCubeArray;\nprecision highp samplerCubeArrayShadow;" : "",
         r3d_driver_check_ext("GL_EXT_depth_clamp") ? "" : "\n#define R3D_NO_DEPTH_CLAMP",
-        r3d_driver_check_ext("GL_WEBGL_blend_func_extended") ? "\n#define R3D_DUAL_SOURCE" : "",
+        r3d_driver_check_ext(R3D_EXT_BLEND_FUNC_EXTENDED) ? "\n#define R3D_DUAL_SOURCE" : "",
         hint_defines(),     //
+        R3D_SUN_MINMAX ? "" : "\n#define R3D_NO_SUN_MINMAX",               //
         r3d_target_max_count() < 6 ? "\n#define R3D_FOUR_TARGETS" : "",    //
         body ? body : ""
     };
-    glShaderSource(shader, 6, sources, NULL);
+    glShaderSource(shader, 9, sources, NULL);
 #else
     // The hint defines go right after the #version line (it must come first).
     // So does the fine-derivative extension (the sun shadow's quad mean needs
@@ -313,7 +319,7 @@ static GLuint link_shader(GLuint vertShader, GLuint fragShader)
     glDetachShader(program, vertShader);
     glDetachShader(program, fragShader);
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // In GLSL ES a std140 block a shader declares but never reads is active too,
     // and on its default slot 0 it meets the (smaller) frame block: every block gets its own slot
     static const struct { const char* name; GLuint slot; } BLOCKS[] = {
@@ -1093,7 +1099,7 @@ bool r3d_shader_load_scene_geometry_fade(r3d_shader_custom_t* custom)
 // computes the BRDF table's two values instead (env.glsl). NULL: nothing to define.
 static const char* forward_brdf_define(const r3d_shader_custom_t* custom, int samplers)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     for (int i = 0; custom && i < R3D_MAX_SHADER_SAMPLERS && custom->data.samplers[i].name[0] != '\0'; i++)
     {
         samplers++;
@@ -1112,7 +1118,7 @@ static const char* forward_brdf_define(const r3d_shader_custom_t* custom, int sa
 // above without the BRDF table, plus two). One that has too many stays without the banks' fog.
 static bool forward_banks_fit(const r3d_shader_custom_t* custom)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     int samplers = 14;
     for (int i = 0; custom && i < R3D_MAX_SHADER_SAMPLERS && custom->data.samplers[i].name[0] != '\0'; i++)
     {
@@ -1645,8 +1651,8 @@ bool r3d_shader_load_scene_decal(r3d_shader_custom_t* custom)
     return true;
 }
 
-// boxes: 1 the program that knows the box probes
-static bool load_deferred_ambient(int boxes)
+// program: the bits R3D_AMBIENT_*
+static bool load_deferred_ambient(int program)
 {
     char defNumIlluminationProbes[32] = {0};
     char defNumReflectionProbes[32]   = {0};
@@ -1654,16 +1660,20 @@ static bool load_deferred_ambient(int boxes)
     r3d_string_format(defNumIlluminationProbes, sizeof(defNumIlluminationProbes), "MAX_ILLUMINATION_PROBES %i", R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
     r3d_string_format(defNumReflectionProbes, sizeof(defNumReflectionProbes), "MAX_REFLECTION_PROBES %i", R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
 
-    const char* FS_DEFINES[] = {defNumIlluminationProbes, defNumReflectionProbes, "NO_PROBE_BOXES"};
+    const char* defines[5] = {defNumIlluminationProbes, defNumReflectionProbes};
+    int count = 2;
+    if (!(program & R3D_AMBIENT_BOXES)) defines[count++] = "NO_PROBE_BOXES";
+    if (program & R3D_AMBIENT_PLAIN) defines[count++] = "AMBIENT_PLAIN";
+    if (program & R3D_AMBIENT_NO_AO_VOLUME) defines[count++] = "NO_AO_VOLUME";
 
     shader_source_desc_t desc = {
         .vsTemplate    = SCREEN_VERT,
         .fsTemplate    = AMBIENT_FRAG,
-        .fsDefines     = FS_DEFINES,
-        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES) - boxes,
+        .fsDefines     = defines,
+        .fsDefineCount = count,
     };
 
-    DECL_SHADER_INDEXED(r3d_shader_deferred_ambient_t, deferred, ambient, boxes);
+    DECL_SHADER_INDEXED(r3d_shader_deferred_ambient_t, deferred, ambient, program);
     LOAD_SHADER_EX(ambient, desc);
 
     SET_UNIFORM_BUFFER(ambient, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
@@ -1729,6 +1739,14 @@ bool r3d_shader_load_deferred_ambient_boxes(r3d_shader_custom_t* custom)
     R3D_UNUSED(custom);
     return load_deferred_ambient(1);
 }
+
+
+bool r3d_shader_load_deferred_ambient_2(r3d_shader_custom_t* custom) { R3D_UNUSED(custom); return load_deferred_ambient(2); }
+bool r3d_shader_load_deferred_ambient_3(r3d_shader_custom_t* custom) { R3D_UNUSED(custom); return load_deferred_ambient(3); }
+bool r3d_shader_load_deferred_ambient_4(r3d_shader_custom_t* custom) { R3D_UNUSED(custom); return load_deferred_ambient(4); }
+bool r3d_shader_load_deferred_ambient_5(r3d_shader_custom_t* custom) { R3D_UNUSED(custom); return load_deferred_ambient(5); }
+bool r3d_shader_load_deferred_ambient_6(r3d_shader_custom_t* custom) { R3D_UNUSED(custom); return load_deferred_ambient(6); }
+bool r3d_shader_load_deferred_ambient_7(r3d_shader_custom_t* custom) { R3D_UNUSED(custom); return load_deferred_ambient(7); }
 
 // The blocks and samplers of a loaded lights pass program (two variants)
 static void lighting_setup(r3d_shader_deferred_lighting_t* lighting)
@@ -1889,7 +1907,7 @@ bool r3d_shader_load_deferred_vfog_compose(r3d_shader_custom_t* custom)
     SET_UNIFORM_BUFFER(vfogCompose, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
 
     USE_SHADER(vfogCompose);
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     GET_LOCATION(vfogCompose, uFactorPass);     // (-1 with dual-source blending)
 #endif
     SET_SAMPLER(vfogCompose, uRadianceTex, R3D_SHADER_SAMPLER_BUFFER_VFOG_RAD);
@@ -2290,7 +2308,7 @@ bool r3d_shader_load_blit_down_pdss(r3d_shader_custom_t* custom)
 // struct's size.)
 static int uniform_block_storage(int size)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     return (size + 15) & ~15;
 #else
     return size;
@@ -2306,7 +2324,7 @@ bool r3d_shader_init(void)
     {
         glBindBuffer(GL_UNIFORM_BUFFER, R3D_MOD_SHADER.uniformBuffers[i]);
         glBufferData(GL_UNIFORM_BUFFER, uniform_block_storage(R3D_SHADER_BLOCK_SIZES[i]), NULL, GL_DYNAMIC_DRAW);
-#ifdef R3D_WEB
+#ifdef R3D_GLES
         // WebGL refuses a draw whose blocks have no buffer, and a sky is generated
         // before the first frame binds them
         glBindBufferBase(GL_UNIFORM_BUFFER, R3D_SHADER_BLOCK_SLOTS[i], R3D_MOD_SHADER.uniformBuffers[i]);
@@ -2399,7 +2417,7 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(blit.downPdss);
 }
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 
 // WebGL 2 guarantees 32 texture units in total, so samplers that no program
 // uses together share one. Two samplers of one program never share a unit (WebGL refuses two
@@ -2479,7 +2497,8 @@ void r3d_shader_bind_sampler(r3d_shader_sampler_t sampler, GLuint texture)
 {
     GLenum target = r3d_web_target(R3D_MOD_SHADER.samplerTargets[sampler]);
     int unit = r3d_shader_sampler_unit(sampler);
-    int slot = (target == GL_TEXTURE_2D) ? 0 : (target == GL_TEXTURE_2D_ARRAY) ? 1 : (target == GL_TEXTURE_3D) ? 2 : 3;
+    int slot = (target == GL_TEXTURE_2D) ? 0 : (target == GL_TEXTURE_2D_ARRAY) ? 1 : (target == GL_TEXTURE_3D) ? 2
+             : (target == GL_TEXTURE_CUBE_MAP_ARRAY) ? 4 : 3;     // (4: a cube map array, OpenGL ES 3.2)
 
     // Samplers share units, so what is bound is known per unit and target
     GLuint* bound = &R3D_MOD_SHADER.webBindings[unit][slot];
@@ -2507,7 +2526,7 @@ void r3d_shader_bind_sampler(r3d_shader_sampler_t sampler, GLuint texture)
     }
 }
 
-#endif // R3D_WEB
+#endif // R3D_GLES
 
 void r3d_shader_set_uniform_block(r3d_shader_block_t block, const void* data, bool orphan)
 {
@@ -2748,10 +2767,10 @@ void r3d_shader_custom_bind_samplers(r3d_shader_custom_t* shader)
 void r3d_shader_forget_texture(GLuint texture)
 {
     if (texture == 0) return;
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     for (int unit = 0; unit < R3D_WEB_TEXTURE_UNITS; unit++)
     {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 5; i++)
         {
             if (R3D_MOD_SHADER.webBindings[unit][i] == texture) R3D_MOD_SHADER.webBindings[unit][i] = 0;
         }
@@ -2769,12 +2788,12 @@ void r3d_shader_invalidate_cache(void)
     R3D_MOD_SHADER.currentProgram = 0;
     glUseProgram(0);
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // By unit and target (r3d_shader_bind_sampler)
-    static const GLenum WEB_TARGETS[4] = { GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP };
+    static const GLenum WEB_TARGETS[5] = { GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_ARRAY };
     for (int unit = 0; unit < R3D_WEB_TEXTURE_UNITS; unit++)
     {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 5; i++)
         {
             if (R3D_MOD_SHADER.webBindings[unit][i] == 0) continue;
             glActiveTexture(GL_TEXTURE0 + unit);

@@ -70,7 +70,7 @@ static const target_format_t TARGET_FORMAT[] = {
 // without it they are stored as 32-bit floats: the same values, twice the memory
 static const target_format_t* target_format(target_format_enum_t format)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     if (format == FORMAT_RGB16F) format = FORMAT_RGBA16F;
     if (format == FORMAT_RG16 && !r3d_driver_check_ext("GL_EXT_texture_norm16")) format = FORMAT_RG32F;
 #endif
@@ -83,7 +83,7 @@ static const target_format_t* target_format(target_format_enum_t format)
 // rule. Its size is fixed, so a resize makes a new texture (r3d_target_resize).
 static void alloc_levels(const target_format_t* format, int minLevel, int numLevels)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     int w = 0, h = 0;
     r3d_target_get_resolution(&w, &h, minLevel);
     int valid = r3d_get_mip_levels_2d(w, h);    // GL's limit for this size
@@ -331,7 +331,7 @@ void r3d_target_resize(uint32_t resW, uint32_t resH)
     R3D_MOD_TARGET.txlW = 1.0f / (float)resW;
     R3D_MOD_TARGET.txlH = 1.0f / (float)resH;
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     // Fixed-size storage (alloc_levels): new textures, and the framebuffers
     // that hold the old ones are made again when they are next bound
     glDeleteTextures(1, &R3D_MOD_TARGET.depthTexture);
@@ -429,6 +429,17 @@ r3d_target_t r3d_target_swap_scene(r3d_target_t scene)
     return R3D_TARGET_SCENE_0;
 }
 
+void r3d_target_forget_colors(int count)
+{
+#ifdef R3D_GLES
+    GLenum attachments[R3D_TARGET_MAX_ATTACHMENTS];
+    for (int i = 0; i < count; i++) attachments[i] = GL_COLOR_ATTACHMENT0 + i;
+    glInvalidateFramebuffer(GL_FRAMEBUFFER, count, attachments);
+#else
+    R3D_UNUSED(count);
+#endif
+}
+
 void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bool depth)
 {
     // More targets than fit at once are cleared in groups
@@ -457,7 +468,7 @@ void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bo
 int r3d_target_max_count(void)
 {
     static GLint most = 0;
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     if (most == 0)
     {
         GLint buffers = 0, attachments = 0;

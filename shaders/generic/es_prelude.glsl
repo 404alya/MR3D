@@ -1,4 +1,4 @@
-/* es_prelude.glsl -- What a web build puts in place of a shader's "#version 330 core" line
+/* es_prelude.glsl -- What an OpenGL ES build (web, Android) puts in place of a shader's "#version 330 core" line
  *
  * The shaders are written once, for desktop GLSL
  * 3.30; compile_shader() (src/modules/r3d_shader.c) swaps the line for this text, and

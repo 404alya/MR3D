@@ -301,7 +301,9 @@ void main()
         sunSpec *= sunShadow;
     }
 
+    // AMBIENT_PLAIN and NO_AO_VOLUME are programs for frames that have these switched off
     vec4 io = vec4(0.0, 0.0, 0.0, 1.0);
+#ifndef AMBIENT_PLAIN
     if (uSsil.enabled || uSsao.enabled || uSsgi.enabled)
     {
         if (uSsil.enabled || uSsgi.enabled)
@@ -336,11 +338,14 @@ void main()
         orm.x *= io.a;
         io.rgb *= kD;
     }
+#endif
 
+#ifndef NO_AO_VOLUME
     if (uWorldAoEnabled)
     {
         orm.x *= WorldOcclusion(P, N);
     }
+#endif
 
     float sky = 1.0;    // (apart from the rest, for the probes)
     if (uSkyVisEnabled)

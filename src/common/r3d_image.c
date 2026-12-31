@@ -305,7 +305,7 @@ void upload_levels(const Image* image, bool isColor, bool mipmaps)
     if (mipmaps) glGenerateMipmap(GL_TEXTURE_2D);
 }
 
-#ifndef R3D_WEB
+#ifndef R3D_GLES
 static bool has_bc7(void)
 {
     GLint major = 0, minor = 0;
@@ -323,7 +323,7 @@ static bool has_bc7(void)
  */
 GLuint compress_bc7(GLuint source, int width, int height, int levels, bool isColor)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     (void)source; (void)width; (void)height; (void)levels; (void)isColor;
     return 0;
 #else
@@ -574,7 +574,7 @@ void get_texture_format(int format, bool isColor, GLenum* glInternalFormat, GLen
     }
 }
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 // WebGL 2 has no texture swizzle (set_texture_swizzle), and can't make the
 // smaller levels of GL_SRGB8: 8-bit images with one to three channels are stored as RGBA
 static uint8_t* expand_to_rgba(const uint8_t* data, int count, int format)
@@ -602,7 +602,7 @@ static uint8_t* expand_to_rgba(const uint8_t* data, int count, int format)
 
 void upload_texture_mipmap(const uint8_t *data, int width, int height, int level, int format, bool isColor)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     uint8_t* rgba = expand_to_rgba(data, width * height, format);
     if (rgba != NULL)
     {
@@ -636,7 +636,7 @@ void upload_texture_mipmap(const uint8_t *data, int width, int height, int level
 
 void set_texture_swizzle(int format)
 {
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     R3D_UNUSED(format);     // (expand_to_rgba)
 #else
     static const GLint grayscale[]  = {GL_RED, GL_RED, GL_RED, GL_ONE};

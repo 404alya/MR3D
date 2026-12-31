@@ -1,7 +1,7 @@
 /* cube_array.glsl -- Cube map arrays, also where the language has none
  *
  * Desktop GLSL: the built-in samplerCubeArray.
- * GLSL ES 3.00 (WebGL 2): a 2D array with six layers per cube in GL's layer-face order;
+ * GLSL ES 3.00 (WebGL 2, older phones): a 2D array with six layers per cube in GL's layer-face order;
  * the face is chosen here, and color lookups filter across the cube's edges as the
  * hardware does for a seamless cube map (the small, rough levels of an ambient map are
  * all edge, so clamping there would show the faces).
@@ -10,7 +10,7 @@
 #ifndef LIB_CUBE_ARRAY_GLSL
 #define LIB_CUBE_ARRAY_GLSL
 
-#ifndef GL_ES
+#if !defined(GL_ES) || __VERSION__ >= 320     // (OpenGL ES 3.2 has them too)
 
 #define CubeArray       samplerCubeArray
 #define CubeArrayShadow samplerCubeArrayShadow

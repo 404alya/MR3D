@@ -86,10 +86,12 @@ void E_ComputeAmbientAndProbes(inout vec3 outDiff, inout vec3 outSpec, vec3 kD, 
     vec4 diff = vec4(0.0);
     vec4 spec = vec4(0.0);
 
+#ifndef AMBIENT_PLAIN   // (a program for frames without these probes)
     for (int i = 0; i < uNumIlluminationProbes; ++i)
     {
         diff += E_SampleIlluminationProbe(uIlluminationProbes[i], P, N);
     }
+#endif
 
     if (diff.w < 1.0)
     {
@@ -109,10 +111,12 @@ void E_ComputeAmbientAndProbes(inout vec3 outDiff, inout vec3 outSpec, vec3 kD, 
         diff.rgb /= diff.w;
     }
 
+#ifndef AMBIENT_PLAIN
     for (int i = 0; i < uNumReflectionProbes; ++i)
     {
         spec += E_SampleReflectionProbe(uReflectionProbes[i], roughness, P, N, V);
     }
+#endif
 
     if (spec.w < 1.0)
     {

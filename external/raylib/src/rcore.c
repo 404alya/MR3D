@@ -668,7 +668,16 @@ void InitWindow(int width, int height, const char *title)
 
     // Initialize platform
     //--------------------------------------------------------------
+#if defined(PLATFORM_ANDROID)
+    // Changed for R3D: without a graphics device every GL call below would fail: IsWindowReady() stays false
+    if (InitPlatform() != 0)
+    {
+        TRACELOG(LOG_WARNING, "SYSTEM: Failed to initialize the platform");
+        return;
+    }
+#else
     InitPlatform();
+#endif
     //--------------------------------------------------------------
 
     // Initialize rlgl default data (buffers and shaders)

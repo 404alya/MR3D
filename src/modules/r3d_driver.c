@@ -169,9 +169,21 @@ static bool query_ext(const char* name)
 // MODULE FUNCTIONS
 // ========================================
 
+#if defined(R3D_GLES) && !defined(R3D_WEB)
+int r3d_gles_cube_arrays = 0;   // See external/gles/glad.h
+#endif
+
 bool r3d_driver_init(void)
 {
     memset(&R3D_MOD_DRIVER, 0, sizeof(R3D_MOD_DRIVER));
+
+#if defined(R3D_GLES) && !defined(R3D_WEB)
+    // Cube map arrays came with OpenGL ES 3.2
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    r3d_gles_cube_arrays = major > 3 || (major == 3 && minor >= 2);
+#endif
     return true;
 }
 
@@ -326,7 +338,7 @@ void r3d_driver_set_depth_offset(float units, float factor)
 
         if (units != 0.0f || factor != 0.0f)
         {
-#ifndef R3D_WEB // (fill only in WebGL)
+#ifndef R3D_GLES // (fill only in WebGL)
             r3d_driver_enable(GL_POLYGON_OFFSET_POINT);
             r3d_driver_enable(GL_POLYGON_OFFSET_LINE);
 #endif
@@ -335,7 +347,7 @@ void r3d_driver_set_depth_offset(float units, float factor)
         }
         else
         {
-#ifndef R3D_WEB
+#ifndef R3D_GLES
             r3d_driver_disable(GL_POLYGON_OFFSET_POINT);
             r3d_driver_disable(GL_POLYGON_OFFSET_LINE);
 #endif
@@ -615,7 +627,7 @@ void r3d_driver_set_scissor(int x, int y, int w, int h)
     }
 }
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 
 // No 64-bit timer queries in WebGL 2 (a debugging aid, unused in a build)
 void r3d_driver_timer_start(const char* label) { R3D_UNUSED(label); }
@@ -654,7 +666,7 @@ double r3d_driver_timer_stop(void)
     return ms;
 }
 
-#endif // R3D_WEB
+#endif // R3D_GLES
 
 void r3d_driver_store_viewport(void)
 {

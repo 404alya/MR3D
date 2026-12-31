@@ -37,7 +37,7 @@
 
 // The format of RGB half-float textures that are rendered to. WebGL 2 can't
 // render to GL_RGB16F; the extra alpha is never read
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)   // (= R3D_GLES; this header comes without glad.h)
 #   define R3D_RENDER_RGB16F GL_RGBA16F
 #   define R3D_RENDER_RGB    GL_RGBA
 #else

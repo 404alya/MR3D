@@ -457,11 +457,19 @@ FILE *android_fopen(const char *fileName, const char *mode)
         // write data when required using the standard stdio FILE access functions
         // Ref: https://stackoverflow.com/questions/11294487/android-writing-saving-files-from-native-code-only
         #undef fopen
+        if (fileName[0] == '/') return fopen(fileName, mode);       // Changed for R3D: an absolute path is one
         return fopen(TextFormat("%s/%s", internalDataPath, fileName), mode);
         #define fopen(name, mode) android_fopen(name, mode)
     }
     else
     {
+        // Changed for R3D: an absolute path is a file (the data folder was put in front of it), and a relative
+        // one is looked for in the working directory first, as on every other platform
+        #undef fopen
+        FILE *file = fopen(fileName, mode);
+        #define fopen(name, mode) android_fopen(name, mode)
+        if ((file != NULL) || (fileName[0] == '/')) return file;
+
         // NOTE: AAsset provides access to read-only asset
         AAsset *asset = AAssetManager_open(assetManager, fileName, AASSET_MODE_UNKNOWN);
 

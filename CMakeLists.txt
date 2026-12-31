@@ -7,8 +7,9 @@ project(r3d VERSION 0.11.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS OFF)
-if(EMSCRIPTEN)
-    # EM_ASM (raylib's web platform) and fseeko (assimp's unzip) need gnu11
+if(EMSCRIPTEN OR ANDROID)
+    # EM_ASM (raylib's web platform), fseeko (assimp's unzip) and funopen
+    # (raylib's Android files) need gnu11
     set(CMAKE_C_EXTENSIONS ON)
 endif()
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -17,6 +18,13 @@ if(POLICY CMP0141)
     cmake_policy(SET CMP0141 NEW)
     # This section configures MSVC (Visual Studio) to enable "Edit and Continue" debugging
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
+endif()
+
+# These builds draw with OpenGL ES 3.0 (external/gles/glad.h, shaders/generic/es_prelude.glsl)
+if(EMSCRIPTEN OR ANDROID)
+    set(R3D_GLES ON)
+else()
+    set(R3D_GLES OFF)
 endif()
 
 # ========================================
@@ -307,12 +315,12 @@ add_library(${PROJECT_NAME}
 # Embedded Resources
 # ========================================
 
-if(EMSCRIPTEN)
-    set(R3D_WEB_SHADERS "${R3D_ROOT_PATH}/shaders/generic/es_prelude.glsl")
+if(R3D_GLES)
+    set(R3D_GLES_SHADERS "${R3D_ROOT_PATH}/shaders/generic/es_prelude.glsl")
 endif()
 
 embed_shaders(${PROJECT_NAME}
-    ${R3D_WEB_SHADERS}
+    ${R3D_GLES_SHADERS}
     # Generic
     "${R3D_ROOT_PATH}/shaders/generic/color.frag"
     "${R3D_ROOT_PATH}/shaders/generic/screen.vert"
@@ -398,8 +406,8 @@ embed_assets(${PROJECT_NAME}
 # Include Directories
 # ========================================
 
-# A web build takes OpenGL from Emscripten (OpenGL ES 3.0 = WebGL 2)
-if(EMSCRIPTEN)
+# OpenGL ES 3.0 (a web build: Emscripten's, = WebGL 2; Android: the NDK's)
+if(R3D_GLES)
     set(R3D_GL_INCLUDE_DIR "${R3D_ROOT_PATH}/external/gles")
 else()
     set(R3D_GL_INCLUDE_DIR "${R3D_ROOT_PATH}/external/glad")

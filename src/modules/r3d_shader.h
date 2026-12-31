@@ -387,7 +387,7 @@ typedef enum {
 } r3d_shader_sampler_t;
 
 // What WebGL 2 guarantees in total
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 #define R3D_WEB_TEXTURE_UNITS 32
 #endif
 
@@ -1247,6 +1247,15 @@ typedef struct {
   r3d_shader_uniform_int_t uCompose;
 } r3d_shader_deferred_ambient_t;
 
+// The programs of the ambient pass, by these bits. BOXES: with box probes.
+// Used on Android only: programs without what the frame has switched off. The same picture;
+// a Mali GPU pays for the branches it doesn't take (a quarter of a frame at the lowest preset).
+// PLAIN: no SSAO, SSIL, SSGI and no illumination or reflection probes. NO_AO_VOLUME: no baked occlusion
+#define R3D_AMBIENT_BOXES        1
+#define R3D_AMBIENT_PLAIN        2
+#define R3D_AMBIENT_NO_AO_VOLUME 4
+#define R3D_AMBIENT_PROGRAMS     8
+
 typedef struct {
   GLuint id;
   r3d_shader_uniform_sampler_t uAlbedoTex;
@@ -1307,7 +1316,7 @@ typedef struct {
   GLuint id;
   r3d_shader_uniform_sampler_t uRadianceTex;
   r3d_shader_uniform_sampler_t uDepthTex;
-#ifdef R3D_WEB
+#ifdef R3D_GLES
   r3d_shader_uniform_int_t uFactorPass; //
 #endif
 } r3d_shader_deferred_vfog_compose_t;
@@ -1510,8 +1519,8 @@ extern struct r3d_mod_shader {
   // Samplers state
   GLenum samplerTargets[R3D_SHADER_SAMPLER_COUNT];
   GLuint samplerBindings[R3D_SHADER_SAMPLER_COUNT];
-#ifdef R3D_WEB
-  GLuint webBindings[R3D_WEB_TEXTURE_UNITS][4]; // per unit and target
+#ifdef R3D_GLES
+  GLuint webBindings[R3D_WEB_TEXTURE_UNITS][5]; // per unit and target
 #endif
 
   // Uniform buffers
@@ -1573,7 +1582,7 @@ extern struct r3d_mod_shader {
 
   // Deferred shaders
   struct {
-    r3d_shader_deferred_ambient_t ambient[2];   // [1]: with box probes
+    r3d_shader_deferred_ambient_t ambient[R3D_AMBIENT_PROGRAMS];
     r3d_shader_deferred_lighting_t lighting;
     r3d_shader_deferred_lighting_t
         lightingDiscard; //< LIGHT_DISCARD variant
@@ -1677,6 +1686,12 @@ bool r3d_shader_load_scene_probe_unlit(r3d_shader_custom_t *custom);
 bool r3d_shader_load_scene_decal(r3d_shader_custom_t *custom);
 bool r3d_shader_load_deferred_ambient(r3d_shader_custom_t *custom);
 bool r3d_shader_load_deferred_ambient_boxes(r3d_shader_custom_t *custom);
+bool r3d_shader_load_deferred_ambient_2(r3d_shader_custom_t *custom);    // (by the bits R3D_AMBIENT_*)
+bool r3d_shader_load_deferred_ambient_3(r3d_shader_custom_t *custom);
+bool r3d_shader_load_deferred_ambient_4(r3d_shader_custom_t *custom);
+bool r3d_shader_load_deferred_ambient_5(r3d_shader_custom_t *custom);
+bool r3d_shader_load_deferred_ambient_6(r3d_shader_custom_t *custom);
+bool r3d_shader_load_deferred_ambient_7(r3d_shader_custom_t *custom);
 bool r3d_shader_load_deferred_lighting(r3d_shader_custom_t *custom);
 bool r3d_shader_load_deferred_lighting_discard(r3d_shader_custom_t *custom);
 bool r3d_shader_load_deferred_light_volume(r3d_shader_custom_t *custom);
@@ -1766,7 +1781,7 @@ static const struct r3d_shader_loader {
 
   // Deferred shaders
   struct {
-    r3d_shader_loader_func ambient[2];
+    r3d_shader_loader_func ambient[R3D_AMBIENT_PROGRAMS];
     r3d_shader_loader_func lighting;
     r3d_shader_loader_func lightingDiscard;
     r3d_shader_loader_func lightVolume;
@@ -1876,6 +1891,12 @@ static const struct r3d_shader_loader {
         {
             .ambient[0] = r3d_shader_load_deferred_ambient,
             .ambient[1] = r3d_shader_load_deferred_ambient_boxes,
+            .ambient[2] = r3d_shader_load_deferred_ambient_2,
+            .ambient[3] = r3d_shader_load_deferred_ambient_3,
+            .ambient[4] = r3d_shader_load_deferred_ambient_4,
+            .ambient[5] = r3d_shader_load_deferred_ambient_5,
+            .ambient[6] = r3d_shader_load_deferred_ambient_6,
+            .ambient[7] = r3d_shader_load_deferred_ambient_7,
             .lighting = r3d_shader_load_deferred_lighting,
             .lightingDiscard = r3d_shader_load_deferred_lighting_discard,
             .lightVolume = r3d_shader_load_deferred_light_volume,
@@ -1939,7 +1960,7 @@ void r3d_shader_quit(void);
  * The texture unit of a sampler: its number, or in a web build, which has
  * half as many units, the one WEB_SAMPLER_UNITS gives it.
  */
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 int r3d_shader_sampler_unit(r3d_shader_sampler_t sampler);
 #else
 static inline int r3d_shader_sampler_unit(r3d_shader_sampler_t sampler) {

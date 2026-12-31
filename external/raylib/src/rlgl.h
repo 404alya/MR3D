@@ -1905,11 +1905,7 @@ void rlActiveDrawBuffers(int count)
 #endif
             };
 
-#if defined(GRAPHICS_API_OPENGL_ES3)
-            glDrawBuffersEXT(count, buffers);
-#else
-            glDrawBuffers(count, buffers);
-#endif
+            glDrawBuffers(count, buffers);  // In OpenGL ES 3.0 too (it called the extension's glDrawBuffersEXT, which Android's library doesn't have)
         }
     }
     else TRACELOG(LOG_WARNING, "GL: One color buffer active by default");

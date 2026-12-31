@@ -184,10 +184,12 @@ mat2 L_ShadowDebandingMatrix(vec2 fragCoord)
 // so the taps are skipped. The texels come from the min/max depth tiles of
 // uShadowDirMinMaxTex; 2x2 tiles cover the footprint, 3x3 a near cascade's wider one.
 // done = false: the taps are needed.
+// R3D_NO_SUN_MINMAX (Android) leaves it out. The taps give the same result, and on a
+// Mali-G52 the test cost far more than the taps it saves (a frame of 452 ms against 329 ms without it).
 float L_ShadowDirMinMax(vec3 projCoords, float compareDepth, int layer, float softness, out bool done)
 {
     done = false;
-#ifdef L_SHADOW_DIR_MINMAX
+#if defined(L_SHADOW_DIR_MINMAX) && !defined(R3D_NO_SUN_MINMAX)
     if (!L_SUN_MINMAX_ON) return 0.0;
 
     const int TILE_SIZE = 16;   // must match R3D_SHADOW_MINMAX_TILE

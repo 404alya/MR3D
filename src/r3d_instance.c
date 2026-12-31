@@ -19,7 +19,7 @@
 
 // Uploads happen every frame, and in a browser glGetError waits for the GPU (more than half of
 // a phone's frame). The browser writes GL errors to its console anyway
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 #define UPLOAD_CLEAR_ERRORS() ((void)0)
 #define UPLOAD_CHECK_ERROR(msg) false
 #else
@@ -27,9 +27,19 @@
 #define UPLOAD_CHECK_ERROR(msg) r3d_driver_check_error(msg)
 #endif
 
-#ifdef R3D_WEB
+#ifdef R3D_GLES
 
+#ifdef R3D_WEB
 #include <webgl/webgl2.h>   // glGetBufferSubData
+#else
+// OpenGL ES reads a buffer back by mapping it (here only the range's old content is read)
+static void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void* data)
+{
+    const void* mapped = glMapBufferRange(target, offset, size, GL_MAP_READ_BIT);
+    if (mapped != NULL) memcpy(data, mapped, (size_t)size);
+    if (mapped != NULL) glUnmapBuffer(target);
+}
+#endif
 
 // ========================================
 // MAPPED BUFFERS OF A WEB BUILD
@@ -75,7 +85,7 @@ static bool web_unmap_buffer(GLuint buffer)
     return false;
 }
 
-#endif // R3D_WEB
+#endif // R3D_GLES
 
 // ========================================
 // INTERNAL CONSTANTS
@@ -487,7 +497,7 @@ void* R3D_MapInstancesEx(R3D_InstanceBuffer buffer, R3D_InstanceFlags flag,
     glBindBuffer(GL_ARRAY_BUFFER, buffer.buffers[index]);
 
     UPLOAD_CLEAR_ERRORS();
-#ifdef R3D_WEB
+#ifdef R3D_GLES
     void* ptr = web_map_buffer(buffer.buffers[index], offsetBytes, rangeSize, discard);
     R3D_UNUSED(mapFlags);
 #else
@@ -531,7 +541,7 @@ void R3D_UnmapInstances(R3D_InstanceBuffer buffer, R3D_InstanceFlags flags)
         glBindBuffer(GL_ARRAY_BUFFER, buffer.buffers[i]);
 
         UPLOAD_CLEAR_ERRORS();
-#ifdef R3D_WEB
+#ifdef R3D_GLES
         if (!web_unmap_buffer(buffer.buffers[i]))
 #else
         if (!glUnmapBuffer(GL_ARRAY_BUFFER))

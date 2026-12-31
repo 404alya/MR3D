@@ -107,6 +107,17 @@ do {                                            \
     target = r3d_target_swap_scene(target);     \
 } while(0)
 
+/*
+ * The same for a pass that writes every pixel. A phone's GPU draws tile by tile and would
+ * first read the old picture back into each tile: it is told that nobody needs it (OpenGL ES only).
+ */
+#define R3D_TARGET_BIND_OVER_AND_SWAP_SCENE(target) \
+do {                                                \
+    R3D_TARGET_BIND_LOAD(0, false, target);         \
+    r3d_target_forget_colors(1);                    \
+    target = r3d_target_swap_scene(target);         \
+} while(0)
+
 // ========================================
 // TARGET FBO STRUCTURE
 // ========================================
@@ -221,6 +232,12 @@ r3d_target_t r3d_target_swap_scene(r3d_target_t scene);
  * The depth buffer can only be attached when the level is zero.
  */
 void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bool depth);
+
+/*
+ * The bound framebuffer's first `count` color targets hold nothing that is still needed
+ * (glInvalidateFramebuffer). Does nothing on the desktop.
+ */
+void r3d_target_forget_colors(int count);
 
 /*
  * Creates (or retrieves) and binds an FBO with the requested attachment combination.
