@@ -135,6 +135,21 @@ R3D_ShadowMap R3D_LoadShadowMapSized(R3D_LightType type, int size)
     return shadowMap;
 }
 
+int R3D_GetShadowLayerSize(R3D_LightType type)
+{
+    return r3d_light_shadow_map_size(type);
+}
+
+bool R3D_ReserveShadowMaps(R3D_LightType type, int count)
+{
+    return r3d_light_reserve_shadow_layers(type, count);
+}
+
+void R3D_TrimShadowMaps(R3D_LightType type)
+{
+    r3d_light_trim_shadow_layers(type);
+}
+
 void R3D_UnloadShadowMap(R3D_ShadowMap shadowMap)
 {
     r3d_light_release_shadow_layer(shadowMap.type, R3D_SHADOW_HANDLE_TIER(shadowMap.handle), R3D_SHADOW_HANDLE_LAYER(shadowMap.handle));

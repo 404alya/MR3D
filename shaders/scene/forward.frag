@@ -161,6 +161,7 @@ void main()
         light.fill = uLights[i].fill;
         light.clipMin = uLights[i].clipMin;
         light.clipMax = uLights[i].clipMax;
+        light.cascadeFarLast = uLights[i].cascadeFarLast;
         light.cascadeViewProj[0] = uLights[i].cascadeViewProj[0];
         light.cascadeViewProj[1] = uLights[i].cascadeViewProj[1];
         light.cascadeViewProj[2] = uLights[i].cascadeViewProj[2];

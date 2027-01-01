@@ -34,6 +34,7 @@ struct Light {      // (scene/forward.frag copies it member by member: a new one
     float fill;             //< diffuse fill on what the light doesn't hit directly
     vec3 clipMin;           //< world-space clip box; +-1e30 without one
     vec3 clipMax;
+    int cascadeFarLast;     //< not 0: the last cascade is the sun's far map, which may end before the cascade does
     mat4 cascadeViewProj[3]; //< cascade k (1..3) = [k-1]; cascade 0 is viewProj
     ivec4 cascadeLayer;      //< array layer of cascade k
     vec4 cascadeEnd;         //< cascade k is used up to this eye distance (m)

@@ -131,6 +131,29 @@ R3DAPI R3D_ShadowMap R3D_LoadShadowMapSized(R3D_LightType type, int size);
 R3DAPI int R3D_GetShadowMapSize(R3D_ShadowMap shadowMap);
 
 /**
+ * @brief The side in texels of a layer that R3D_LoadShadowMap(type) gives, known before any is loaded.
+ */
+R3DAPI int R3D_GetShadowLayerSize(R3D_LightType type);
+
+/**
+ * @brief Makes room for `count` more shadow maps of the type in one allocation.
+ *
+ * All maps of a type share one array texture. Without a reservation its first map takes several
+ * layers (directional: two per cascade), and each later growth holds the old and the new array
+ * at once. Reserve what a scene needs before its first R3D_LoadShadowMap(). Omni maps: the
+ * full-size tier only.
+ */
+R3DAPI bool R3D_ReserveShadowMaps(R3D_LightType type, int count);
+
+/**
+ * @brief Frees the video memory of the type's shadow maps when none is loaded any more.
+ *
+ * R3D_UnloadShadowMap() keeps the layers for reuse. Does nothing while a map of the type is loaded.
+ * Call it before the frame's lights of that type are pushed.
+ */
+R3DAPI void R3D_TrimShadowMaps(R3D_LightType type);
+
+/**
  * @brief Releases a shadow map, freeing its layer for reuse.
  */
 R3DAPI void R3D_UnloadShadowMap(R3D_ShadowMap shadowMap);

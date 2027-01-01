@@ -717,6 +717,7 @@ typedef struct {
   alignas(4) float fill; // the free slot before clipMin
   alignas(16) Vector3 clipMin;
   alignas(16) Vector3 clipMax;
+  alignas(4) int32_t cascadeFarLast; // the last cascade is the sun's far map (the free slot after clipMax)
   // Cascade k (1..3) = [k - 1] of the matrices; cascade 0 is viewProj. The
   // int/float arrays are packed: each is one ivec4 / vec4 in the shader
   alignas(16) Matrix cascadeViewProj[3];

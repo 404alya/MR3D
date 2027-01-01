@@ -1283,6 +1283,9 @@ static void light_block_cascades(r3d_shader_block_light_t* block, const r3d_ligh
 {
     block->shadowCascades = (light->cascadeCount > 1) ? light->cascadeCount : 0;
     if (light->cascadeCount <= 1) return;   // (the block is zero-initialised: nothing else to fill)
+    // (by the matrix, not the layer: with movable units in it the cascade samples an overlay of the far map)
+    block->cascadeFarLast = light->farLayer >= 0
+        && memcmp(&light->cascadeViewProj[light->cascadeCount - 1], &light->farViewProj, sizeof(Matrix)) == 0;
     for (int k = 0; k < 3; k++)
     {
         block->cascadeViewProj[k] = MatrixTranspose(light->cascadeViewProj[k + 1]);

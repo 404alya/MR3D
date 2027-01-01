@@ -235,6 +235,12 @@ int r3d_light_acquire_shadow_layer(R3D_LightType type, int tier);
 /**/
 void r3d_light_release_shadow_layer(R3D_LightType type, int tier, int layer);
 
+/* Makes room for `count` more layers (tier 0) in one allocation, so that they aren't added one growth at a time */
+bool r3d_light_reserve_shadow_layers(R3D_LightType type, int count);
+
+/* Frees the array's textures (tier 0) when no layer of it is acquired; nothing otherwise */
+void r3d_light_trim_shadow_layers(R3D_LightType type);
+
 /* Bind shadow framebuffer for a light type */
 void r3d_light_bind_shadow_fbo(R3D_LightType type, int tier, int layer, int face);
 

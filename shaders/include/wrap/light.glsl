@@ -332,11 +332,17 @@ vec3 L_CascadeProj(LIGHT_PARAM int c, vec3 Pws, float NoL, out float compareDept
     return projCoords;
 }
 
+// How much a map counts at projCoords: 0 on its border and outside, 1 inside
+float L_ShadowDirEdge(vec3 projCoords)
+{
+    vec3 distToBorder = min(projCoords, 1.0 - projCoords);
+    return smoothstep(0.0, SHADOW_DIR_EDGE_FADE, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
+}
+
 // Edge and distance fades of the sun shadow, then the blend with the lit value (1)
 float L_ShadowDirFade(LIGHT_PARAM vec3 projCoords, float fadeDist, float shadow)
 {
-    vec3 distToBorder = min(projCoords, 1.0 - projCoords);
-    float edgeFade = smoothstep(0.0, SHADOW_DIR_EDGE_FADE, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
+    float edgeFade = L_ShadowDirEdge(projCoords);
     float distFade = smoothstep(light.range, light.range * 0.75, fadeDist);
 
     return mix(1.0, shadow, edgeFade * distFade * light.shadowOpacity);
@@ -371,9 +377,7 @@ float L_SampleShadowFar(vec3 Pws, float NoL, mat2 diskRot)
     float shadow = L_ShadowDirMinMax(projCoords, compareDepth, layer, uSunFar.z, done);
     if (!done) shadow = L_ShadowDirTaps(projCoords, compareDepth, layer, uSunFar.z, diskRot);
 
-    vec3 distToBorder = min(projCoords, 1.0 - projCoords);
-    float edgeFade = smoothstep(0.0, SHADOW_DIR_EDGE_FADE, min(distToBorder.x, min(distToBorder.y, distToBorder.z)));
-    return mix(1.0, shadow, edgeFade);
+    return mix(1.0, shadow, L_ShadowDirEdge(projCoords));
 }
 #endif
 
@@ -449,6 +453,9 @@ float L_SampleShadowDirCascade(LIGHT_PARAM vec3 Pws, float fadeDist, float eyeDi
         float visB = L_ShadowDirMinMax(projB, compareB, L_CascadeLayer(LIGHT_ARG k + 1), softB, doneB);
         if (!doneB) visB = L_SunWide(softB) ? L_ShadowDirTapsWide(projB, compareB, L_CascadeLayer(LIGHT_ARG k + 1), softB, diskRot, 1, 2)
                                             : L_ShadowDirTapsOdd(projB, compareB, L_CascadeLayer(LIGHT_ARG k + 1), softB, diskRot);
+        // (a far map as the last cascade may end inside the band; the tiles of the earlier ones don't, there
+        // the fade changes nothing)
+        if (light.cascadeFarLast != 0) visB = mix(1.0, visB, L_ShadowDirEdge(projB));
         shadow = mix(visA, visB, b);
     }
     else

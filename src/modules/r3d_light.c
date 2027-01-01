@@ -1179,6 +1179,32 @@ void r3d_light_release_shadow_layer(R3D_LightType type, int tier, int layer) {
   }
 }
 
+bool r3d_light_reserve_shadow_layers(R3D_LightType type, int count) {
+  r3d_light_shadow_array_t *arr = light_array(type, 0);
+  int missing = count - (int)R3D_LIST_LENGTH(arr->freeList);
+  return missing <= 0 || shadow_array_expand(arr, (uint32_t)missing);
+}
+
+void r3d_light_trim_shadow_layers(R3D_LightType type) {
+  r3d_light_shadow_array_t *arr = light_array(type, 0);
+  if (arr->layerCount == 0 ||
+      R3D_LIST_LENGTH(arr->freeList) != arr->layerCount)
+    return;
+
+  // Made anew, its framebuffers too: a deleted texture lives on while one of
+  // them still holds it
+  GLenum target = arr->target;
+  int size = arr->size, growth = arr->growth;
+  bool hasMinMax = arr->hasMinMax;
+  shadow_array_destroy(arr);
+  *arr = shadow_array_create(target, size, growth);
+  arr->hasMinMax = hasMinMax;
+
+  // GL may give a new texture the name of a deleted one, which the cache of
+  // bound samplers would take for the old one
+  r3d_shader_invalidate_cache();
+}
+
 void r3d_light_bind_shadow_fbo(R3D_LightType type, int tier, int layer,
                                int face) {
   R3D_ASSERT((type == R3D_LIGHT_OMNI && face >= 0 && face < 6) ||
