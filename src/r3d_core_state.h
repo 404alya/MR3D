@@ -12,6 +12,7 @@
 #include <r3d/r3d_screen_shader.h>
 #include <r3d/r3d_environment.h>
 #include <r3d/r3d_material.h>
+#include <r3d/r3d_texture.h>
 #include <r3d/r3d_frustum.h>
 #include <r3d/r3d_camera.h>
 #include <r3d/r3d_core.h>
@@ -73,6 +74,10 @@ extern struct r3d_core_state {
     TextureFilter textureFilter;        //< Default texture filter for model loading
     TextureWrap textureWrap;            //< Default texture wrap for material map loading
     bool textureCompression;            //< Textures loaded from now on are stored as BC7
+    R3D_TextureSource textureSource;    //< Asked for a model's textures before their images are read
+    void* textureSourceCtx;
+    R3D_TextureSink textureSink;        //< Told of every texture of a model that was compressed
+    void* textureSinkCtx;
     Matrix matCubeViews[6];             //< Pre-computed view matrices for cubemap faces
     r3d_hint_t hints[R3D_HINT_COUNT];   //< User-configurable hints, resolved at R3D_Init()
     r3d_stack_t* stack;                 //< Main thread stack allocator

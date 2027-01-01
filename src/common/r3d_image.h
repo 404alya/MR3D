@@ -10,6 +10,7 @@
 #define R3D_COMMON_IMAGE_H
 
 #include <raylib.h>
+#include <stddef.h>
 
 #include "./r3d_math.h"
 
@@ -42,5 +43,22 @@ Texture2D r3d_image_upload(const Image* image, TextureWrap wrap, TextureFilter f
  * Replaces every level of texture `id` with the image's, uncompressed; wrap and filter stay.
  */
 void r3d_image_replace(unsigned int id, const Image* image, bool isColor);
+
+/**
+ * Whether the GPU has BC7 (false in the GLES builds, where the functions below do nothing).
+ */
+bool r3d_image_has_bc7(void);
+
+/**
+ * A BC7 texture from stored levels, and new levels for one (r3d_texture.h, R3D_LoadTextureBC7).
+ */
+Texture2D r3d_image_load_bc7(int width, int height, int first, int levels, const void* data, const size_t* offsets, TextureWrap wrap, TextureFilter filter, bool isColor);
+void r3d_image_update_bc7(unsigned int id, int width, int height, int first, int levels, const void* data, const size_t* offsets, bool isColor);
+
+/**
+ * The level count of a BC7 texture (0: it isn't one), and the bytes of one level.
+ */
+int r3d_image_levels_bc7(unsigned int id);
+bool r3d_image_read_bc7(unsigned int id, int level, void* out, size_t size);
 
 #endif // R3D_COMMON_IMAGE_H

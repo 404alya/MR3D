@@ -194,8 +194,30 @@ static void shadow_layer_copy(r3d_light_shadow_array_t *arr,
                     GL_NEAREST);
 }
 
+// How many more layers the array can get: a texture array has a limit
+// (GL_MAX_ARRAY_TEXTURE_LAYERS, often 2048), and a cube takes six
+static uint32_t shadow_array_room(const r3d_light_shadow_array_t *arr) {
+  GLint most = 0;
+  glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &most);
+  if (arr->target == GL_TEXTURE_CUBE_MAP_ARRAY) {
+    most /= 6;
+    // At most half of the video memory: the driver would move more into main memory, without an
+    // error, until the computer has none left (a growth also holds the old and the new array)
+    int64_t cube = (int64_t)arr->size * arr->size * 2 * 6;
+    int64_t fit = (int64_t)R3D_GetVideoMemory() * 1024 * 1024 / 2 / cube;
+    if (fit > 0 && fit < most)
+      most = (GLint)fit;
+  }
+  return (uint32_t)most > arr->layerCount ? (uint32_t)most - arr->layerCount
+                                          : 0;
+}
+
+// Adds up to `growth` layers; false when the array is as large as it can be
 static bool shadow_array_expand(r3d_light_shadow_array_t *arr,
                                 uint32_t growth) {
+  growth = R3D_MIN(growth, shadow_array_room(arr));
+  if (growth == 0)
+    return false;
   uint32_t newLayerCount = arr->layerCount + growth;
 
   GLuint newTexture;
@@ -324,6 +346,8 @@ static int shadow_array_acquire_layer(r3d_light_shadow_array_t *arr) {
 
   int layer = -1;
   R3D_LIST_POP(arr->freeList, &layer);
+  if (arr->reserved > 0)
+    arr->reserved--;
 
   r3d_light_shadow_cache_t *cache =
       &R3D_LIST_GET(arr->cache, r3d_light_shadow_cache_t, layer);
@@ -1179,10 +1203,14 @@ void r3d_light_release_shadow_layer(R3D_LightType type, int tier, int layer) {
   }
 }
 
-bool r3d_light_reserve_shadow_layers(R3D_LightType type, int count) {
-  r3d_light_shadow_array_t *arr = light_array(type, 0);
-  int missing = count - (int)R3D_LIST_LENGTH(arr->freeList);
-  return missing <= 0 || shadow_array_expand(arr, (uint32_t)missing);
+int r3d_light_reserve_shadow_layers(R3D_LightType type, int tier, int count) {
+  r3d_light_shadow_array_t *arr = light_array(type, tier);
+  int missing = (int)arr->reserved + count - (int)R3D_LIST_LENGTH(arr->freeList);
+  if (missing > 0)
+    shadow_array_expand(arr, (uint32_t)missing);
+  int got = R3D_MIN(count, (int)R3D_LIST_LENGTH(arr->freeList) - (int)arr->reserved);
+  arr->reserved += (uint32_t)got;
+  return got;
 }
 
 void r3d_light_trim_shadow_layers(R3D_LightType type) {

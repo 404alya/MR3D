@@ -49,6 +49,9 @@ static void image_blit_linear(
 static void get_texture_format(int format, bool isColor, GLenum* glInternalFormat, GLenum* glFormat, GLenum* glType);
 static void upload_texture_mipmap(const uint8_t *data, int width, int height, int level, int format, bool isColor);
 static void upload_levels(const Image* image, bool isColor, bool mipmaps);
+#ifndef R3D_GLES
+static bool has_bc7(void);
+#endif
 static GLuint compress_bc7(GLuint source, int width, int height, int levels, bool isColor);
 static void set_texture_swizzle(int format);
 static void set_texture_wrap(TextureWrap wrap);
@@ -273,9 +276,108 @@ Texture2D r3d_image_upload(const Image* image, TextureWrap wrap, TextureFilter f
 
 void r3d_image_replace(unsigned int id, const Image* image, bool isColor)
 {
+    // (a streamed texture may end at a smaller level: r3d_image_update_bc7)
+    int levels = image->mipmaps == 1 ? r3d_get_mip_levels_2d(image->width, image->height) : image->mipmaps;
     glBindTexture(GL_TEXTURE_2D, id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
     upload_levels(image, isColor, image->mipmaps == 1);
     glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+bool r3d_image_has_bc7(void)
+{
+#ifdef R3D_GLES
+    return false;
+#else
+    return has_bc7();
+#endif
+}
+
+Texture2D r3d_image_load_bc7(int width, int height, int first, int levels, const void* data, const size_t* offsets, TextureWrap wrap, TextureFilter filter, bool isColor)
+{
+    Texture2D texture = {0};
+    if (!r3d_image_has_bc7() || width < 1 || height < 1 || first < 0 || first >= levels
+        || levels > r3d_get_mip_levels_2d(width, height))
+    {
+        return texture;
+    }
+
+    // Draws are sorted by their textures' names, and the order decides which of two surfaces at the same depth is
+    // seen. So this takes and frees names as a load that compresses does (its image, its target, the result):
+    // the same textures loaded in the same order have the same names either way
+    GLuint names[3] = {0};
+    for (int i = 0; i < 3; i++) glGenTextures(1, &names[i]);
+    glDeleteTextures(1, &names[1]);
+    glDeleteTextures(1, &names[0]);
+    GLuint id = names[2];
+    r3d_image_update_bc7(id, width, height, first, levels, data, offsets, isColor);
+
+    glBindTexture(GL_TEXTURE_2D, id);
+    set_texture_wrap(wrap);
+    set_texture_filter(filter);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    texture.id = id;
+    texture.width = width;
+    texture.height = height;
+    texture.mipmaps = 1;
+    texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    return texture;
+}
+
+void r3d_image_update_bc7(unsigned int id, int width, int height, int first, int levels, const void* data, const size_t* offsets, bool isColor)
+{
+#ifdef R3D_GLES
+    (void)id; (void)width; (void)height; (void)first; (void)levels; (void)data; (void)offsets; (void)isColor;
+#else
+    if (first < 0 || first >= levels) return;
+
+    // (all levels again under the same name: an upload of 0 x 0 texels wouldn't give a level's memory back)
+    GLenum format = isColor ? GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM : GL_COMPRESSED_RGBA_BPTC_UNORM;
+    // (the smallest first: NVIDIA's driver takes ten times as long, over 1 ms, when level 0 changes its size first)
+    glBindTexture(GL_TEXTURE_2D, id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1 - first);
+    for (int level = levels - 1; level >= first; level--)
+    {
+        int w = R3D_MAX(width >> level, 1), h = R3D_MAX(height >> level, 1);
+        const void* from = data ? (const void*)((const uint8_t*)data + offsets[level]) : (const void*)(uintptr_t)offsets[level];
+        glCompressedTexImage2D(GL_TEXTURE_2D, level - first, format, w, h, 0, ((w + 3) / 4) * ((h + 3) / 4) * 16, from);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+#endif
+}
+
+int r3d_image_levels_bc7(unsigned int id)
+{
+#ifdef R3D_GLES
+    (void)id;
+    return 0;
+#else
+    GLint format = 0, last = 0;
+    glBindTexture(GL_TEXTURE_2D, id);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, &last);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return (format == GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM || format == GL_COMPRESSED_RGBA_BPTC_UNORM) ? last + 1 : 0;
+#endif
+}
+
+bool r3d_image_read_bc7(unsigned int id, int level, void* out, size_t size)
+{
+#ifdef R3D_GLES
+    (void)id; (void)level; (void)out; (void)size;
+    return false;
+#else
+    if (level < 0 || level >= r3d_image_levels_bc7(id)) return false;
+
+    GLint bytes = 0;
+    glBindTexture(GL_TEXTURE_2D, id);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &bytes);
+    bool fits = bytes > 0 && (size_t)bytes == size;
+    if (fits) glGetCompressedTexImage(GL_TEXTURE_2D, level, out);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return fits;
+#endif
 }
 
 // ========================================
@@ -306,7 +408,7 @@ void upload_levels(const Image* image, bool isColor, bool mipmaps)
 }
 
 #ifndef R3D_GLES
-static bool has_bc7(void)
+bool has_bc7(void)
 {
     GLint major = 0, minor = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);

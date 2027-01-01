@@ -141,9 +141,20 @@ R3DAPI int R3D_GetShadowLayerSize(R3D_LightType type);
  * All maps of a type share one array texture. Without a reservation its first map takes several
  * layers (directional: two per cascade), and each later growth holds the old and the new array
  * at once. Reserve what a scene needs before its first R3D_LoadShadowMap(). Omni maps: the
- * full-size tier only.
+ * full-size tier only (R3D_ReserveShadowMapsSized() for the others).
  */
 R3DAPI bool R3D_ReserveShadowMaps(R3D_LightType type, int count);
+
+/**
+ * @brief R3D_ReserveShadowMaps() for the maps that R3D_LoadShadowMapSized(type, size) gives.
+ *
+ * Omni maps of one size share an array that grows by a single cube, copying all earlier ones:
+ * without a reservation the time to load a scene's lights grows with the square of their number.
+ * An array has room for GL_MAX_ARRAY_TEXTURE_LAYERS / 6 cubes (341 where that is 2048), and for at most
+ * half of the video memory where the driver tells it. Maps past it take a smaller size, or a
+ * larger one up to 512, here and in R3D_LoadShadowMapSized(); when those are full too there is no map.
+ */
+R3DAPI bool R3D_ReserveShadowMapsSized(R3D_LightType type, int size, int count);
 
 /**
  * @brief Frees the video memory of the type's shadow maps when none is loaded any more.

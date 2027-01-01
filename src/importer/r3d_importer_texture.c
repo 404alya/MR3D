@@ -75,6 +75,7 @@ typedef struct {
     TextureWrap wrapMode;
     r3d_importer_texture_map_t map;
     bool ownsImageData;
+    bool supplied;      // the texture came from R3D.textureSource: no image to load
 } texture_slot_t;
 
 typedef struct {
@@ -226,6 +227,75 @@ static bool texture_job_init(texture_job_t* job, const struct aiMaterial* materi
     default:               R3D_ASSERT(false); break;
     }
     return false;
+}
+
+// ========================================
+// TEXTURE SOURCE AND SINK
+// ========================================
+
+/* What the texture is made of, as R3D_TextureSource describes it (r3d_free it). NULL when a name has a '|',
+ * which would make the key ambiguous: such a texture is always loaded from its images */
+static char* make_source_key(const R3D_Importer* importer, const texture_job_t* job, r3d_importer_texture_map_t map)
+{
+    const char* kind = (map == R3D_MAP_ALBEDO)   ? "albedo"
+                     : (map == R3D_MAP_EMISSION) ? "emission"
+                     : (map == R3D_MAP_NORMAL)   ? "normal"
+                     : job->hasRoughMetalORM     ? "orm-gltf"
+                     : job->isShininessORM       ? "orm-shininess"
+                                                 : "orm";
+    int count = job->isORM ? (int)R3D_ARRAY_SIZE(job->paths) : 1;
+
+    size_t size = strlen(kind) + 1;
+    for (int i = 0; i < count; i++)
+    {
+        if (strchr(job->paths[i], '|')) return NULL;
+        size += strlen(job->paths[i]) + 32;     // (the separator, and an embedded image's size)
+    }
+
+    char* key = r3d_zalloc(size);
+    int at = snprintf(key, size, "%s", kind);
+    for (int i = 0; i < count; i++)
+    {
+        const char* path = job->paths[i];
+        if (path[0] == '*')
+        {
+            const struct aiTexture* tex = r3d_importer_get_texture(importer, atoi(&path[1]));
+            unsigned long long bytes = (tex->mHeight == 0) ? tex->mWidth : 4ULL * tex->mWidth * tex->mHeight;
+            at += snprintf(key + at, size - at, "|%s:%llu", path, bytes);
+        }
+        else
+        {
+            at += snprintf(key + at, size - at, "|%s", path);
+        }
+    }
+    return key;
+}
+
+/* Asks the texture source (r3d_texture.h) for the texture of a slot; what it has isn't loaded from images */
+static void ask_texture_source(texture_slot_t* slot, const R3D_Importer* importer, const texture_job_t* job, TextureFilter filter)
+{
+    if (!R3D.textureSource || !R3D.textureCompression || filter == TEXTURE_FILTER_POINT) return;
+
+    char* key = make_source_key(importer, job, slot->map);
+    if (!key) return;
+
+    slot->wrapMode = get_wrap_mode(job->wrap[0]);
+    slot->supplied = R3D.textureSource(R3D.textureSourceCtx, key, slot->wrapMode, filter, is_color(slot->map), &slot->texture)
+                  && slot->texture.id != 0;
+    if (!slot->supplied) slot->texture = (Texture2D){0};
+    r3d_free(key);
+}
+
+/* Tells the texture sink of a slot's texture, if it is a compressed one */
+static void tell_texture_sink(const texture_slot_t* slot, const R3D_Importer* importer, const texture_job_t* job)
+{
+    if (!R3D.textureSink || slot->supplied || r3d_image_levels_bc7(slot->texture.id) == 0) return;
+
+    char* key = make_source_key(importer, job, slot->map);
+    if (!key) return;
+
+    R3D.textureSink(R3D.textureSinkCtx, key, slot->texture, is_color(slot->map));
+    r3d_free(key);
 }
 
 // ========================================
@@ -386,6 +456,7 @@ static int worker_thread(void* arg)
 
         texture_slot_t* slot = &ctx->slots[jobIdx];
         const texture_job_t* job = &ctx->jobs[jobIdx];
+        if (slot->supplied) continue;
 
         // Load image
         if (job->isORM) load_image_orm(slot, ctx->importer, job);
@@ -434,6 +505,7 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
     Texture2D* finalTextures = r3d_zalloc(maxSlots * sizeof(Texture2D));
 
     int uniqueCount    = 0;
+    int suppliedCount  = 0;     // (of the unique ones: ready from the texture source)
     int uploadedCount  = 0;
     int processedCount = 0;
 
@@ -487,7 +559,9 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
                 HASH_ADD(hh, hashTable, key, sizeof(key), entry);
 
                 jobs[uniqueCount] = job;
-                slots[uniqueCount].map = mapIdx;
+                slots[uniqueCount] = (texture_slot_t){ .map = mapIdx };     // (the stack isn't cleared)
+                ask_texture_source(&slots[uniqueCount], importer, &job, filter);
+                if (slots[uniqueCount].supplied) suppliedCount++;
 
                 materialToSlot[matIdx * R3D_MAP_COUNT + mapIdx] = uniqueCount;
                 uniqueCount++;
@@ -507,8 +581,12 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
             .readySlots = r3d_stack_alloc(&R3D.stack, uniqueCount * sizeof(atomic_int))
         };
 
+        // (-1: reserved by a worker that hasn't stored its slot yet)
+        for (int i = 0; i < uniqueCount; i++) atomic_init(&ctx.readySlots[i], -1);
+
+        int imageCount = uniqueCount - suppliedCount;
         int numThreads = r3d_get_cpu_count();
-        if (numThreads > uniqueCount) numThreads = uniqueCount;
+        if (numThreads > imageCount) numThreads = imageCount;
 
         thrd_t* threads = r3d_stack_alloc(&R3D.stack, numThreads * sizeof(thrd_t));
 
@@ -528,7 +606,7 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
         if (numThreads == 0) worker_thread(&ctx);
 
         // In the meantime, progressive upload to VRAM
-        while (processedCount < uniqueCount)
+        while (processedCount < imageCount)
         {
             int readPos = atomic_load_explicit(&ctx.readPos, memory_order_acquire);
             int writePos = atomic_load_explicit(&ctx.writePos, memory_order_acquire);
@@ -544,7 +622,8 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
 
             for (int i = readPos; i < writePos; i++)
             {
-                int slotIdx = ctx.readySlots[i];
+                int slotIdx = -1;
+                while ((slotIdx = atomic_load_explicit(&ctx.readySlots[i], memory_order_acquire)) < 0) thrd_yield();
                 texture_slot_t* slot = &slots[slotIdx];
                 if (slot->image.data)
                 {
@@ -567,6 +646,12 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
             thrd_join(threads[i], NULL);
         }
 
+        // (here and not at the upload: always in the same order)
+        for (int i = 0; i < uniqueCount; i++)
+        {
+            tell_texture_sink(&slots[i], importer, &jobs[i]);
+        }
+
         // Once done, build final cache
         for (int i = 0; i < maxSlots; i++)
         {
@@ -579,9 +664,11 @@ r3d_importer_texture_cache_t* r3d_importer_load_texture_cache(
     cache->materialCount = materialCount;
     cache->textures      = finalTextures;
 
+    uploadedCount += suppliedCount;
+    processedCount += suppliedCount;
     if (uploadedCount == processedCount)
     {
-        R3D_TRACELOG(LOG_INFO, "Model textures cached: %d/%d textures loaded successfully", uploadedCount, processedCount);
+        R3D_TRACELOG(LOG_INFO, "Model textures cached: %d/%d textures loaded successfully (%d ready ones)", uploadedCount, processedCount, suppliedCount);
     }
     else
     {

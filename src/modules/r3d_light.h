@@ -118,6 +118,7 @@ typedef struct {
     r3d_list_t* freeList;       // list<int> of currently free layer indices
     r3d_list_t* cache;          // list<r3d_light_shadow_cache_t> indexed by layer
     uint32_t    layerCount;     // total number of allocated layers (GL side)
+    uint32_t    reserved;       // free layers set aside by a reservation and not acquired yet
     int         size;           // shadow map resolution
     int         growth;         // number of layers added per expand
     // Min/max depth per R3D_SHADOW_MINMAX_TILE^2 texels, one layer per shadow layer.
@@ -235,8 +236,8 @@ int r3d_light_acquire_shadow_layer(R3D_LightType type, int tier);
 /**/
 void r3d_light_release_shadow_layer(R3D_LightType type, int tier, int layer);
 
-/* Makes room for `count` more layers (tier 0) in one allocation, so that they aren't added one growth at a time */
-bool r3d_light_reserve_shadow_layers(R3D_LightType type, int count);
+/* Makes room for `count` more layers, besides those reserved before, in one allocation. Returns how many fit */
+int r3d_light_reserve_shadow_layers(R3D_LightType type, int tier, int count);
 
 /* Frees the array's textures (tier 0) when no layer of it is acquired; nothing otherwise */
 void r3d_light_trim_shadow_layers(R3D_LightType type);

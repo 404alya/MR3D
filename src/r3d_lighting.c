@@ -84,6 +84,16 @@ R3D_Light R3D_CreateOmniLight(Vector3 pos, float range, Color color, float energ
 // Shadow Config Functions
 // ----------------------------------------
 
+// The i-th tier to try for an omni map when the array of tier `first` is as large as it can be: the
+// smaller sizes, then the larger ones, but none above SPILL_SIZE_MAX (341 cubes of 512 take 1 GB, of
+// 2048 they would take 17). -1: there is no further one
+#define SPILL_SIZE_MAX 512
+static int spill_tier(int first, int i)
+{
+    int tier = (first + i < R3D_SHADOW_OMNI_TIERS) ? first + i : R3D_SHADOW_OMNI_TIERS - 1 - i;
+    return (tier > first || (tier >= 0 && r3d_light_omni_tier_size(tier) <= SPILL_SIZE_MAX)) ? tier : -1;
+}
+
 R3D_ShadowMap R3D_LoadShadowMap(R3D_LightType type)
 {
     return R3D_LoadShadowMapSized(type, 0);
@@ -97,6 +107,11 @@ R3D_ShadowMap R3D_LoadShadowMapSized(R3D_LightType type, int size)
 
     int tier = (type == R3D_LIGHT_OMNI && size > 0) ? r3d_light_omni_tier_for_size(size) : 0;
     int layer = r3d_light_acquire_shadow_layer(type, tier);
+    for (int i = 1, first = tier, next; layer < 0 && type == R3D_LIGHT_OMNI && (next = spill_tier(first, i)) >= 0; i++)
+    {
+        tier = next;
+        layer = r3d_light_acquire_shadow_layer(type, tier);
+    }
     if (!r3d_light_shadow_layer_is_valid(type, tier, layer))
     {
         R3D_TRACELOG(LOG_WARNING, "Failed to load shadow map (type: %s)", r3d_light_type_name(type));
@@ -142,7 +157,18 @@ int R3D_GetShadowLayerSize(R3D_LightType type)
 
 bool R3D_ReserveShadowMaps(R3D_LightType type, int count)
 {
-    return r3d_light_reserve_shadow_layers(type, count);
+    return r3d_light_reserve_shadow_layers(type, 0, count) >= count;
+}
+
+bool R3D_ReserveShadowMapsSized(R3D_LightType type, int size, int count)
+{
+    int tier = (type == R3D_LIGHT_OMNI && size > 0) ? r3d_light_omni_tier_for_size(size) : 0;
+    int got = r3d_light_reserve_shadow_layers(type, tier, count);
+    for (int i = 1, next; got < count && type == R3D_LIGHT_OMNI && (next = spill_tier(tier, i)) >= 0; i++)
+    {
+        got += r3d_light_reserve_shadow_layers(type, next, count - got);
+    }
+    return got >= count;
 }
 
 void R3D_TrimShadowMaps(R3D_LightType type)
