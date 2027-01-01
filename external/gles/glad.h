@@ -29,12 +29,13 @@
 #   define R3D_EXT_BLEND_FUNC_EXTENDED "GL_EXT_blend_func_extended"
 #endif
 
-/* The sun shadow's min/max early-out: it saves time on desktop GPUs, which web builds run on
- * too, and costs time on a phone's (include/wrap/light.glsl). The picture is the same either way */
+/* Whether R3D draws on a phone's GPU: always on Android; a web page runs on phones and computers, so there
+ * the program says it (R3D_HINT_PHONE_GPU). It decides what saves time on the one and costs time on the
+ * other, never the picture */
 #ifdef R3D_WEB
-#   define R3D_SUN_MINMAX 1
+#   define R3D_PHONE_GPU (R3D_HINT(R3D_HINT_PHONE_GPU) != 0)
 #else
-#   define R3D_SUN_MINMAX 0
+#   define R3D_PHONE_GPU 1
 #endif
 
 /* === Enums OpenGL ES 3.0 lacks, kept for tables and switches === */

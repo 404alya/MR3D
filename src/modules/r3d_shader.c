@@ -267,7 +267,8 @@ static GLuint compile_shader(const char* source, GLenum shaderType)
         r3d_gles_cube_arrays ? "\nprecision highp samplerCubeArray;\nprecision highp samplerCubeArrayShadow;" : "",
         r3d_driver_check_ext("GL_EXT_depth_clamp") ? "" : "\n#define R3D_NO_DEPTH_CLAMP",
         hint_defines(),     //
-        R3D_SUN_MINMAX ? "" : "\n#define R3D_NO_SUN_MINMAX",               //
+        // (the sun shadow's min/max early-out saves time only on a desktop GPU: include/wrap/light.glsl)
+        R3D_PHONE_GPU ? "\n#define R3D_NO_SUN_MINMAX" : "",
         r3d_target_max_count() < 6 ? "\n#define R3D_FOUR_TARGETS" : "",    //
         body ? body : ""
     };
@@ -3043,6 +3044,20 @@ void r3d_shader_forget_texture(GLuint texture)
         if (R3D_MOD_SHADER.samplerBindings[iSampler] == texture) R3D_MOD_SHADER.samplerBindings[iSampler] = 0;
     }
 }
+
+#ifdef R3D_WEB
+void r3d_shader_replace_texture(GLuint texture, GLuint instead)
+{
+    for (int unit = 0; unit < R3D_WEB_TEXTURE_UNITS; unit++)
+    {
+        if (R3D_MOD_SHADER.webBindings[unit][0] != texture) continue;
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, instead);
+        R3D_MOD_SHADER.webBindings[unit][0] = instead;
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+#endif
 
 void r3d_shader_invalidate_cache(void)
 {

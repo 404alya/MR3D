@@ -2458,8 +2458,8 @@ void pass_scene_shadows(void)
 // and the sun read stale tiles with the fog off)
 void pass_scene_shadow_minmax(void)
 {
-#if defined(R3D_GLES) && !R3D_SUN_MINMAX
-    return;     // No shader reads the tiles
+#ifdef R3D_GLES
+    if (R3D_PHONE_GPU) return;     // No shader reads the tiles
 #endif
 
     // Nothing is gated on the fog here: the sun's ambient pass reads the tiles too
@@ -2831,7 +2831,7 @@ void pass_prepare_pyramid(int maxLevel)
         // No clear, the full-screen draw below writes every pixel of both
         // attachments and the depth (depth test ALWAYS, no blend, no discard)
         R3D_TARGET_BIND_LOAD(iDst, true, R3D_TARGET_DEPTH, R3D_TARGET_SELECTOR);
-        R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, iDst - 1));
+        R3D_SHADER_BIND_SAMPLER(prepare.pyramid, uDepthTex, r3d_target_get_level_beside(R3D_TARGET_DEPTH, iDst - 1));
         R3D_RENDER_SCREEN();
     }
 }
@@ -2852,7 +2852,7 @@ void pass_prepare_downsample(r3d_target_t target, int level)
 
     R3D_SHADER_USE(prepare.downsample);
     R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSelectorTex, r3d_target_get_level(R3D_TARGET_SELECTOR, level));
-    R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSourceTex, r3d_target_get_level(target, level - 1));
+    R3D_SHADER_BIND_SAMPLER(prepare.downsample, uSourceTex, r3d_target_get_level_beside(target, level - 1));
     R3D_RENDER_SCREEN();
 }
 
@@ -3079,12 +3079,11 @@ r3d_target_t pass_prepare_ssr(void)
     /* --- Downsample --- */
 
     R3D_SHADER_USE(prepare.blurDown);
-    R3D_SHADER_BIND_SAMPLER(prepare.blurDown, uSourceTex, r3d_target_get(R3D_TARGET_SSR));
 
     for (int iDst = minLevel + 1; iDst <= maxLevel; iDst++)
     {
-        r3d_target_set_read_level(R3D_TARGET_SSR, iDst - 1);
         r3d_target_set_write_level(iDst);
+        R3D_SHADER_BIND_SAMPLER(prepare.blurDown, uSourceTex, r3d_target_get_level_beside(R3D_TARGET_SSR, iDst - 1));
         r3d_target_set_viewport(iDst);
 
         R3D_RENDER_SCREEN();
@@ -3093,12 +3092,11 @@ r3d_target_t pass_prepare_ssr(void)
     /* --- Upsample --- */
 
     R3D_SHADER_USE(prepare.blurUp);
-    R3D_SHADER_BIND_SAMPLER(prepare.blurUp, uSourceTex, r3d_target_get(R3D_TARGET_SSR));
 
     for (int iDst = minLevel + 1; iDst < maxLevel; iDst++)
     {
-        r3d_target_set_read_level(R3D_TARGET_SSR, iDst + 1);
         r3d_target_set_write_level(iDst);
+        R3D_SHADER_BIND_SAMPLER(prepare.blurUp, uSourceTex, r3d_target_get_level_beside(R3D_TARGET_SSR, iDst + 1));
         r3d_target_set_viewport(iDst);
 
         R3D_RENDER_SCREEN();
@@ -3339,11 +3337,14 @@ void pass_deferred_ambient(r3d_target_t ssaoSource, r3d_target_t ssilSource, r3d
     }
     // [1] knows the box probes and where the ambient map lies beside their pictures
     int program = R3D_MOD_ENV.boxSize > 0 ? R3D_AMBIENT_BOXES : 0;
-#if defined(R3D_GLES) && !defined(R3D_WEB)
+#ifdef R3D_GLES
     // Without what this frame has switched off
-    if (ssaoSource == R3D_TARGET_INVALID && ssilSource == R3D_TARGET_INVALID && ssgiSource == R3D_TARGET_INVALID
-        && !r3d_env_has_any_probes()) program |= R3D_AMBIENT_PLAIN;
-    if (worldAo.texture == 0) program |= R3D_AMBIENT_NO_AO_VOLUME;
+    if (R3D_PHONE_GPU)
+    {
+        if (ssaoSource == R3D_TARGET_INVALID && ssilSource == R3D_TARGET_INVALID && ssgiSource == R3D_TARGET_INVALID
+            && !r3d_env_has_any_probes()) program |= R3D_AMBIENT_PLAIN;
+        if (worldAo.texture == 0) program |= R3D_AMBIENT_NO_AO_VOLUME;
+    }
 #endif
     R3D_SHADER_USE(deferred.ambient[program]);
 
@@ -4200,13 +4201,12 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget, bool apply)
 
     /* --- Bloom Downsampling --- */
 
-    R3D_SHADER_BIND_SAMPLER(prepare.bloomDown, uTexture, r3d_target_get(R3D_TARGET_BLOOM));
     R3D_SHADER_SET_INT(prepare.bloomDown, uFirstPass, false);
 
     for (int dstLevel = minLevel + 1; dstLevel <= maxLevel; dstLevel++)
     {
-        r3d_target_set_read_level(R3D_TARGET_BLOOM, dstLevel - 1);
         r3d_target_set_write_level(dstLevel);
+        R3D_SHADER_BIND_SAMPLER(prepare.bloomDown, uTexture, r3d_target_get_level_beside(R3D_TARGET_BLOOM, dstLevel - 1));
         r3d_target_set_viewport(dstLevel);
 
         R3D_SHADER_SET_VEC2(prepare.bloomDown, uTexelSize, r3d_target_get_texel_size(dstLevel - 1));
@@ -4219,12 +4219,11 @@ r3d_target_t pass_post_bloom(r3d_target_t sceneTarget, bool apply)
     r3d_driver_set_blend_func(GL_FUNC_ADD, GL_ONE, GL_ONE);
 
     R3D_SHADER_USE(prepare.bloomUp);
-    R3D_SHADER_BIND_SAMPLER(prepare.bloomUp, uTexture, r3d_target_get(R3D_TARGET_BLOOM));
 
     for (int dstLevel = maxLevel - 1; dstLevel >= minLevel; dstLevel--)
     {
-        r3d_target_set_read_level(R3D_TARGET_BLOOM, dstLevel + 1);
         r3d_target_set_write_level(dstLevel);
+        R3D_SHADER_BIND_SAMPLER(prepare.bloomUp, uTexture, r3d_target_get_level_beside(R3D_TARGET_BLOOM, dstLevel + 1));
         r3d_target_set_viewport(dstLevel);
 
         Vector2 filterRadius = r3d_target_get_texel_size(dstLevel + 1);

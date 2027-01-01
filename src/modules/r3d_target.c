@@ -190,6 +190,51 @@ static void alloc_depth_stencil_texture(void)
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+#ifdef R3D_WEB
+// Android's web view runs an older part of Chromium between the page and the driver than browsers do. It refuses two
+// things that OpenGL ES allows:
+// - a framebuffer with a level below its texture's GL_TEXTURE_BASE_LEVEL ("incomplete")
+// - a draw that reads a texture whose other level it draws into
+// The first is asked here, once; where it is refused, the second is too. Browsers take the usual path
+static bool refuses_level_tricks(void)
+{
+    GLuint texture = 0, framebuffer = 0;
+    glGenTextures(1, &texture);
+    glGenFramebuffers(1, &framebuffer);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexStorage2D(GL_TEXTURE_2D, 2, GL_RGBA8, 4, 4);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 1);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    bool refused = glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    if (refused) R3D_TRACELOG(LOG_INFO, "Reads copies of render target levels (a web view)");
+    return refused;
+}
+
+// Before `nativeLevel` of the target is attached: its base level must not be above
+static void lower_base_level(r3d_target_t target, int nativeLevel)
+{
+    r3d_target_state_t* state = &R3D_MOD_TARGET.targetStates[target];
+    if (!R3D_MOD_TARGET.copyLevels || state->baseLevel <= nativeLevel) return;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, R3D_MOD_TARGET.targetTextures[target]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, nativeLevel);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    state->baseLevel = nativeLevel;
+}
+
+static void delete_copies(void)
+{
+    glDeleteTextures(R3D_TARGET_COUNT * R3D_TARGET_MAX_LEVELS, &R3D_MOD_TARGET.copies[0][0]);    // (0 is no texture)
+    memset(R3D_MOD_TARGET.copies, 0, sizeof(R3D_MOD_TARGET.copies));
+}
+#endif
+
 /*
  * Returns the index of the FBO in the cache.
  * If the combination doesn't exist, creates a new FBO and caches it.
@@ -242,6 +287,9 @@ static int get_or_create_fbo(const r3d_target_t* targets, int count, bool depth)
 
         GLuint texture = R3D_MOD_TARGET.targetTextures[targets[i]];
         fbo->targets[i] = targets[i];
+#ifdef R3D_WEB
+        lower_base_level(targets[i], level - r3d_target_get_min_level(targets[i]));
+#endif
 
         // Temporary binding, solely to validate completeness
         // Will be overwritten by the first real bind via the sentinel boundLevel = -1
@@ -302,6 +350,18 @@ bool r3d_target_init(int resW, int resH)
 
     alloc_depth_stencil_texture();
 
+#ifdef R3D_WEB
+    R3D_MOD_TARGET.copyLevels = refuses_level_tricks();
+    if (R3D_MOD_TARGET.copyLevels)
+    {
+        glGenFramebuffers(2, R3D_MOD_TARGET.copyFbo);
+        glGenTextures(1, &R3D_MOD_TARGET.blank);
+        glBindTexture(GL_TEXTURE_2D, R3D_MOD_TARGET.blank);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 1, 1);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+#endif
+
     return true;
 }
 
@@ -309,6 +369,11 @@ void r3d_target_quit(void)
 {
     glDeleteTextures(R3D_TARGET_COUNT, R3D_MOD_TARGET.targetTextures);
     glDeleteTextures(1, &R3D_MOD_TARGET.depthTexture);
+#ifdef R3D_WEB
+    if (R3D_MOD_TARGET.copyLevels) glDeleteFramebuffers(2, R3D_MOD_TARGET.copyFbo);
+    glDeleteTextures(1, &R3D_MOD_TARGET.blank);
+    delete_copies();
+#endif
 
     for (int i = 0; i < R3D_MOD_TARGET.fboCount; i++)
     {
@@ -346,6 +411,9 @@ void r3d_target_resize(uint32_t resW, uint32_t resH)
     {
         glDeleteFramebuffers(1, &R3D_MOD_TARGET.fbo[i].id);
     }
+#ifdef R3D_WEB
+    delete_copies();
+#endif
     memset(R3D_MOD_TARGET.fbo, 0, sizeof(R3D_MOD_TARGET.fbo));
     R3D_MOD_TARGET.fboCount = 0;
     R3D_MOD_TARGET.currentFbo = -1;
@@ -518,6 +586,14 @@ void r3d_target_set_write_level(int level)
 
     r3d_target_fbo_t* fbo = &R3D_MOD_TARGET.fbo[R3D_MOD_TARGET.currentFbo];
 
+#ifdef R3D_WEB
+    for (int i = 0; i < fbo->targetCount; i++)
+    {
+        lower_base_level(fbo->targets[i], level - r3d_target_get_min_level(fbo->targets[i]));
+        if (R3D_MOD_TARGET.copyLevels) r3d_shader_replace_texture(R3D_MOD_TARGET.targetTextures[fbo->targets[i]], R3D_MOD_TARGET.blank);
+    }
+#endif
+
     if (level != fbo->boundLevel)
     {
         for (int i = 0; i < fbo->targetCount; i++)
@@ -582,6 +658,44 @@ void r3d_target_set_read_levels(r3d_target_t target, int baseLevel, int maxLevel
         state->baseLevel = nativeBase;
         state->maxLevel  = nativeMax;
     }
+}
+
+GLuint r3d_target_get_level_beside(r3d_target_t target, int level)
+{
+#ifdef R3D_WEB
+    if (R3D_MOD_TARGET.copyLevels)
+    {
+        const target_config_t* config = &TARGET_CONFIG[target];
+        GLuint source = R3D_MOD_TARGET.targetTextures[target];
+        int nativeLevel = level - r3d_target_get_min_level(target);
+        R3D_ASSERT(nativeLevel >= 0 && nativeLevel < R3D_TARGET_MAX_LEVELS);
+        GLuint* copy = &R3D_MOD_TARGET.copies[target][nativeLevel];
+        int w = 0, h = 0;
+        r3d_target_get_resolution(&w, &h, level);
+
+        lower_base_level(target, nativeLevel);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R3D_MOD_TARGET.copyFbo[1]);
+        if (*copy == 0)
+        {
+            glGenTextures(1, copy);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, *copy);
+            glTexStorage2D(GL_TEXTURE_2D, 1, target_format(config->format)->internal, w, h);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, config->magFilter);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, config->magFilter);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *copy, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, R3D_MOD_TARGET.copyFbo[0]);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, source, nativeLevel);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, R3D_MOD_TARGET.fbo[R3D_MOD_TARGET.currentFbo].id);
+        return *copy;
+    }
+#endif
+    return r3d_target_get_level(target, level);
 }
 
 void r3d_target_gen_mipmap(r3d_target_t target)

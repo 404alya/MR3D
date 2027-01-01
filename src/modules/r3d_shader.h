@@ -2160,6 +2160,12 @@ void r3d_shader_custom_bind_uniforms(r3d_shader_custom_t *shader);
 void r3d_shader_custom_bind_samplers(r3d_shader_custom_t *shader);
 
 /*
+ * Puts another 2D texture on every unit that holds the given one (a web view refuses a draw whose program could
+ * read a texture it draws into, also when it doesn't: see r3d_target.c).
+ */
+void r3d_shader_replace_texture(GLuint texture, GLuint instead);
+
+/*
  * Invalidate the internal state cache.
  * Use program zero, and unbind all textures.
  */

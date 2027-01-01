@@ -58,6 +58,13 @@ typedef enum R3D_Hint {
      * 8, 16 or 32. Read at R3D_Init() (it becomes a define of every shader). Default: 32
      */
     R3D_HINT_SHADOW_DIR_WIDE_TAPS,
+    /**
+     * 1: the program draws on a phone's GPU, one that works in tiles. R3D then leaves out what saves time
+     * on a computer's GPU and costs time there (the sun shadow's min/max test, ambient programs that could do more
+     * than the frame asks for). The picture is the same. For a WebGL build, which runs on both; an Android build
+     * always does this, a desktop build never. Read at R3D_Init(). Default: 0
+     */
+    R3D_HINT_PHONE_GPU,
     R3D_HINT_COUNT,                         ///< Sentinel, not a valid hint
 } R3D_Hint;
 

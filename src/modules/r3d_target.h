@@ -124,6 +124,7 @@ do {                                                \
 
 #define R3D_TARGET_MAX_FRAMEBUFFERS 32
 #define R3D_TARGET_MAX_ATTACHMENTS  8
+#define R3D_TARGET_MAX_LEVELS       16      // Of one target: enough for 65535 x 65535
 
 // SSAO and SSIL read their far taps from the depth (and SSIL also the
 // radiance) levels 1 .. 1 + R3D_TARGET_AO_MIPS, as Scalable Ambient Obscurance does.
@@ -164,6 +165,13 @@ extern struct r3d_mod_target {
     GLuint depthTexture;        //< Internal HW depth buffer
     uint32_t resW, resH;        //< Full internal resolution
     float txlW, txlH;           //< Size of a texel for full resolution
+
+#ifdef R3D_WEB
+    bool copyLevels;            //< The page runs in a web view that needs `r3d_target_get_level_beside` to copy
+    GLuint copyFbo[2];          //< Its framebuffers: read, draw
+    GLuint blank;               //< On a texture unit in place of a target that is drawn into
+    GLuint copies[R3D_TARGET_COUNT][R3D_TARGET_MAX_LEVELS];     //< Its copies, made when first needed
+#endif
 
 } R3D_MOD_TARGET;
 
@@ -268,6 +276,12 @@ void r3d_target_set_viewport(int level);
  * Asserts that a valid FBO is currently bound and that the level is valid.
  */
 void r3d_target_set_write_level(int level);
+
+/*
+ * Returns a texture to read one level of a target from while another level of it is drawn into (after the bind):
+ * the target itself, locked to that level, or in a web view that refuses this a copy of the level.
+ */
+GLuint r3d_target_get_level_beside(r3d_target_t target, int level);
 
 /*
  * Defines the sampling level of the target.

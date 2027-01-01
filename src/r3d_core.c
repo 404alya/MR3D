@@ -42,6 +42,7 @@ static const int R3D_HINT_DEFAULTS[R3D_HINT_COUNT] = {
     [R3D_HINT_IBL_PREFILTER_SIZE]            = 128,
     [R3D_HINT_SHADOW_DIR_CASCADES]           = 1,
     [R3D_HINT_SHADOW_DIR_WIDE_TAPS]          = 32,
+    [R3D_HINT_PHONE_GPU]                     = 0,
 };
 
 // ========================================
@@ -115,6 +116,9 @@ void R3D_SetHint(R3D_Hint hint, int value)
         break;
     case R3D_HINT_SHADOW_DIR_WIDE_TAPS:
         value = value <= 8 ? 8 : value <= 16 ? 16 : 32;     // The disks light.glsl has
+        break;
+    case R3D_HINT_PHONE_GPU:
+        value = value != 0;
         break;
     case R3D_HINT_COUNT:
         break;
