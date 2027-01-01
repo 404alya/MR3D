@@ -157,6 +157,23 @@ R3DAPI bool R3D_ReserveShadowMaps(R3D_LightType type, int count);
 R3DAPI bool R3D_ReserveShadowMapsSized(R3D_LightType type, int size, int count);
 
 /**
+ * @brief The farthest distance a lamp lights: its range, or its clip box's farthest corner when that is nearer (NULL: none).
+ */
+R3DAPI float R3D_GetLampReach(Vector3 position, float range, const BoundingBox* clip);
+
+/**
+ * @brief Cube sizes for all shadowed omni lights of a scene, for R3D_LoadShadowMapSized().
+ *
+ * While every light's full-size cube fits in 512 MiB, each gets the full size. Past it, each gets the size that gives
+ * 2 cm per texel at the farthest point it lights (`reach`, R3D_GetLampReach()), and while that is still too much the
+ * largest cubes are halved, down to the smallest size.
+ *
+ * @param sizes In: non-zero where the light has a shadow. Out: its cube's side in texels; 0 stays 0.
+ * @return False when even the smallest cubes need more than that (logged).
+ */
+R3DAPI bool R3D_FitOmniShadowSizes(const float* reach, int* sizes, int lightCount);
+
+/**
  * @brief Frees the video memory of the type's shadow maps when none is loaded any more.
  *
  * R3D_UnloadShadowMap() keeps the layers for reuse. Does nothing while a map of the type is loaded.

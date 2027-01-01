@@ -171,6 +171,78 @@ bool R3D_ReserveShadowMapsSized(R3D_LightType type, int size, int count)
     return got >= count;
 }
 
+// What every shadowed omni light's cube may take together, and the texel size aimed at where that isn't enough for
+// full-size cubes
+#define OMNI_SHADOW_BUDGET ((size_t)512 << 20)
+#define OMNI_SHADOW_TEXEL 0.02f     // m, at the farthest point a light reaches
+#define OMNI_SHADOW_TIERS 4
+
+static size_t omni_cube_bytes(int size) { return (size_t)6 * (size_t)size * (size_t)size * 2; }   // DEPTH16
+
+static int omni_tier_size(int full, int want)     // (as r3d_light_omni_tier_for_size: the tier nearest to want)
+{
+    int tier = 0;
+    while (tier + 1 < OMNI_SHADOW_TIERS && want > 0 && want * 4 <= (full >> tier) * 3) tier++;
+    return full >> tier;
+}
+
+float R3D_GetLampReach(Vector3 position, float range, const BoundingBox* clip)
+{
+    if (!clip) return range;
+    Vector3 p = position, lo = clip->min, hi = clip->max;
+    float dx = fmaxf(fabsf(p.x - lo.x), fabsf(p.x - hi.x));
+    float dy = fmaxf(fabsf(p.y - lo.y), fabsf(p.y - hi.y));
+    float dz = fmaxf(fabsf(p.z - lo.z), fabsf(p.z - hi.z));
+    return fminf(range, sqrtf(dx * dx + dy * dy + dz * dz));
+}
+
+bool R3D_FitOmniShadowSizes(const float* reach, int* sizes, int lightCount)
+{
+    int full = R3D_GetHint(R3D_HINT_SHADOW_OMNI_SIZE);
+    int smallest = full >> (OMNI_SHADOW_TIERS - 1);
+    size_t total = 0;
+    int count = 0;
+    for (int i = 0; i < lightCount; i++)
+    {
+        if (!sizes[i]) continue;
+        sizes[i] = full;
+        total += omni_cube_bytes(full);
+        count++;
+    }
+    if (total <= OMNI_SHADOW_BUDGET) return true;
+
+    total = 0;
+    for (int i = 0; i < lightCount; i++)
+    {
+        if (!sizes[i]) continue;
+        // A cube face spans 90 degrees: 2 * reach metres across at the distance reach
+        float want = 2.0f * reach[i] / OMNI_SHADOW_TEXEL;
+        // (a negative or NaN range converts to no int: 0, the full size like every want <= 0)
+        sizes[i] = omni_tier_size(full, want >= (float)full ? full : want > 0.0f ? (int)want : 0);
+        total += omni_cube_bytes(sizes[i]);
+    }
+    while (total > OMNI_SHADOW_BUDGET)          // halve the largest cube (the first of them)
+    {
+        int big = -1;
+        for (int i = 0; i < lightCount; i++)
+        {
+            if (sizes[i] > smallest && (big < 0 || sizes[i] > sizes[big])) big = i;
+        }
+        if (big < 0) break;
+        total -= omni_cube_bytes(sizes[big]) - omni_cube_bytes(sizes[big] / 2);
+        sizes[big] /= 2;
+    }
+    if (total > OMNI_SHADOW_BUDGET)
+    {
+        R3D_TRACELOG(LOG_WARNING, "%d shadowed point lights need %d MiB of shadow cubes at the smallest size (%d px), over the %d MiB budget",
+                     count, (int)(total >> 20), smallest, (int)(OMNI_SHADOW_BUDGET >> 20));
+        return false;
+    }
+    R3D_TRACELOG(LOG_INFO, "%d shadowed point lights sized to fit %d MiB of shadow cubes (%d MiB)",
+                 count, (int)(OMNI_SHADOW_BUDGET >> 20), (int)(total >> 20));
+    return true;
+}
+
 void R3D_TrimShadowMaps(R3D_LightType type)
 {
     r3d_light_trim_shadow_layers(type);
