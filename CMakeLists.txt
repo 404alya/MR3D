@@ -278,6 +278,7 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/modules/r3d_render.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_env.c"
     "${R3D_ROOT_PATH}/src/modules/r3d_fogbank.c"
+    "${R3D_ROOT_PATH}/src/modules/r3d_lampgrid.c"
     # Core
     "${R3D_ROOT_PATH}/src/r3d_animation_player.c"
     "${R3D_ROOT_PATH}/src/r3d_animation_tree.c"
@@ -339,6 +340,7 @@ embed_shaders(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/shaders/prepare/pyramid.frag"
     "${R3D_ROOT_PATH}/shaders/prepare/shadow_minmax.frag"
     "${R3D_ROOT_PATH}/shaders/prepare/depth_copy.frag"
+    "${R3D_ROOT_PATH}/shaders/prepare/linear_depth.frag"
     "${R3D_ROOT_PATH}/shaders/prepare/fog_sunvol.frag"
     "${R3D_ROOT_PATH}/shaders/prepare/texture_bc7.frag"
     "${R3D_ROOT_PATH}/shaders/prepare/ssao.frag"
@@ -361,6 +363,7 @@ embed_shaders(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/shaders/scene/scene.vert"
     "${R3D_ROOT_PATH}/shaders/scene/geometry.frag"
     "${R3D_ROOT_PATH}/shaders/scene/forward.frag"
+    "${R3D_ROOT_PATH}/shaders/scene/lit.frag"
     "${R3D_ROOT_PATH}/shaders/scene/unlit.frag"
     "${R3D_ROOT_PATH}/shaders/scene/depth.frag"
     "${R3D_ROOT_PATH}/shaders/scene/depth_cube.frag"

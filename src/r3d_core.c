@@ -20,6 +20,7 @@
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_env.h"
 #include "./modules/r3d_fogbank.h"
+#include "./modules/r3d_lampgrid.h"
 #include "./r3d_core_state.h"
 
 // ========================================
@@ -156,6 +157,7 @@ bool R3D_Init(int resWidth, int resHeight)
     R3D.viewState.viewProj = R3D_MATRIX_IDENTITY;
     R3D.viewState.aspect   = 1.0;
 
+    R3D.renderPath    = R3D_RENDER_PATH_DEFERRED;
     R3D.aaMode        = R3D_ANTI_ALIASING_MODE_NONE;
     R3D.aaPreset      = R3D_ANTI_ALIASING_PRESET_MEDIUM;
     R3D.aspectMode    = R3D_ASPECT_EXPAND;
@@ -236,6 +238,7 @@ void R3D_Close(void)
     R3D_ClearWorldOcclusion();
     R3D_ClearSkyVisibility();
     r3d_fogbank_quit();
+    r3d_lampgrid_quit();
     r3d_stack_destroy(R3D.stack);
     r3d_texture_quit();
     r3d_target_quit();
@@ -263,6 +266,16 @@ void R3D_SetResolution(int width, int height)
     }
 
     r3d_target_resize((uint32_t)width, (uint32_t)height);
+}
+
+R3D_RenderPath R3D_GetRenderPath(void)
+{
+    return R3D.renderPath;
+}
+
+void R3D_SetRenderPath(R3D_RenderPath path)
+{
+    R3D.renderPath = (path == R3D_RENDER_PATH_FORWARD) ? R3D_RENDER_PATH_FORWARD : R3D_RENDER_PATH_DEFERRED;
 }
 
 R3D_AntiAliasingMode R3D_GetAntiAliasingMode(void)

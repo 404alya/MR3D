@@ -722,6 +722,11 @@ void r3d_light_set_push_cascade(int cascade, float endDist) {
 
 void r3d_light_set_push_far(void) { pushFar = true; }
 
+// The spot or omni light being pushed, for listLamps (the forward path): a lamp out of view still
+// counts where the lamp grid picks the strongest, or its choice would change as the camera turns
+static r3d_light_data_t pushedLamp;
+static bool lampPushed;
+
 static void light_spot_push(const R3D_Light *light, const R3D_ShadowMap *map,
                             const R3D_Frustum *frustum, bool updateShadow) {
   float range = light->range;
@@ -762,10 +767,14 @@ static void light_spot_push(const R3D_Light *light, const R3D_ShadowMap *map,
   if (pushJobsOnly)
     return;
 
-  if (R3D_FrustumIntersectsSphere(frustum, volume.center, volume.radius)) {
-    Vector2 minNdc, maxNdc;
+  bool forward = R3D.framePath == R3D_RENDER_PATH_FORWARD;
+  bool seen = R3D_FrustumIntersectsSphere(frustum, volume.center, volume.radius);
 
-    if (light_volume_screen_ndc(&volume, &minNdc, &maxNdc)) {
+  if (seen || forward) {
+    Vector2 minNdc = {0}, maxNdc = {0};
+    seen = seen && light_volume_screen_ndc(&volume, &minNdc, &maxNdc);
+
+    if (seen || forward) {
       r3d_light_data_t data = {
           .volume = volume,
           .minNdc = minNdc,
@@ -796,7 +805,12 @@ static void light_spot_push(const R3D_Light *light, const R3D_ShadowMap *map,
         data.shadowLayer = -1;
       }
 
-      R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
+      if (forward) {
+        pushedLamp = data;
+        lampPushed = true;
+      }
+      if (seen)
+        R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
     }
   }
 }
@@ -844,15 +858,19 @@ static void light_omni_push(const R3D_Light *light, const R3D_ShadowMap *map,
   if (pushJobsOnly)
     return;
 
-  if (R3D_FrustumIntersectsSphere(frustum, light->position, light->range)) {
+  bool forward = R3D.framePath == R3D_RENDER_PATH_FORWARD;
+  bool seen = R3D_FrustumIntersectsSphere(frustum, light->position, light->range);
+
+  if (seen || forward) {
     r3d_light_volume_t volume = {
         .center = light->position,
         .radius = light->range,
     };
 
-    Vector2 minNdc, maxNdc;
+    Vector2 minNdc = {0}, maxNdc = {0};
+    seen = seen && light_volume_screen_ndc(&volume, &minNdc, &maxNdc);
 
-    if (light_volume_screen_ndc(&volume, &minNdc, &maxNdc)) {
+    if (seen || forward) {
       r3d_light_data_t data = {
           .volume = volume,
           .minNdc = minNdc,
@@ -880,7 +898,12 @@ static void light_omni_push(const R3D_Light *light, const R3D_ShadowMap *map,
         data.shadowLayer = -1;
       }
 
-      R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
+      if (forward) {
+        pushedLamp = data;
+        lampPushed = true;
+      }
+      if (seen)
+        R3D_LIST_PUSH(R3D_MOD_LIGHT.listLightData, data);
     }
   }
 }
@@ -958,6 +981,7 @@ bool r3d_light_init(void) {
 
   R3D_MOD_LIGHT.listShadowJobs = R3D_LIST_CREATE(r3d_light_shadow_job_t, 32);
   R3D_MOD_LIGHT.listLightData = R3D_LIST_CREATE(r3d_light_data_t, 256);
+  R3D_MOD_LIGHT.listLamps = R3D_LIST_CREATE(r3d_light_data_t, 1);
 
   return true;
 }
@@ -981,6 +1005,7 @@ void r3d_light_quit(void) {
 
   R3D_LIST_DESTROY(R3D_MOD_LIGHT.listShadowJobs);
   R3D_LIST_DESTROY(R3D_MOD_LIGHT.listLightData);
+  R3D_LIST_DESTROY(R3D_MOD_LIGHT.listLamps);
 }
 
 // A point or spot light lights nothing outside its clip box or
@@ -1036,6 +1061,17 @@ void R3D_SetLightFill(float strength) {
   lightFill = (strength > 0.0f) ? strength : 0.0f;
 }
 
+static void light_set_clip(r3d_light_data_t *data, const R3D_Light *light) {
+  bool clip = light->clip;
+  data->fill = (clip && light->type != R3D_LIGHT_DIR) ? lightFill : 0.0f;
+  data->clipMin = clip ? light->clipMin
+                       : (Vector3){-R3D_LIGHT_NO_CLIP, -R3D_LIGHT_NO_CLIP,
+                                   -R3D_LIGHT_NO_CLIP};
+  data->clipMax = clip ? light->clipMax
+                       : (Vector3){R3D_LIGHT_NO_CLIP, R3D_LIGHT_NO_CLIP,
+                                   R3D_LIGHT_NO_CLIP};
+}
+
 void r3d_light_push(const R3D_Light *light, const R3D_ShadowMap *map,
                     bool updateShadow, const Matrix *fixedViewProj) {
   if (map && !light_check_shadow_validity(light, map)) {
@@ -1066,19 +1102,18 @@ void r3d_light_push(const R3D_Light *light, const R3D_ShadowMap *map,
 
   if (R3D_MOD_LIGHT.listLightData->elemCount > before) {
     r3d_light_data_t *data = r3d_light_get((int)before);
-    bool clip = light->clip;
-    data->fill = (clip && light->type != R3D_LIGHT_DIR) ? lightFill : 0.0f;
-    data->clipMin = clip ? light->clipMin
-                         : (Vector3){-R3D_LIGHT_NO_CLIP, -R3D_LIGHT_NO_CLIP,
-                                     -R3D_LIGHT_NO_CLIP};
-    data->clipMax = clip ? light->clipMax
-                         : (Vector3){R3D_LIGHT_NO_CLIP, R3D_LIGHT_NO_CLIP,
-                                     R3D_LIGHT_NO_CLIP};
+    light_set_clip(data, light);
 
-    if (clip && light->type != R3D_LIGHT_DIR && !light_clip_bounds(data)) {
+    if (light->clip && light->type != R3D_LIGHT_DIR && !light_clip_bounds(data)) {
       r3d_light_data_t culled;
       R3D_LIST_POP(R3D_MOD_LIGHT.listLightData, &culled);
     }
+  }
+
+  if (lampPushed) {
+    light_set_clip(&pushedLamp, light);
+    R3D_LIST_PUSH(R3D_MOD_LIGHT.listLamps, pushedLamp);
+    lampPushed = false;
   }
 }
 
@@ -1168,6 +1203,7 @@ void r3d_light_clear(void) {
   cascadeEntry = -1;
   R3D_LIST_CLEAR(R3D_MOD_LIGHT.listShadowJobs);
   R3D_LIST_CLEAR(R3D_MOD_LIGHT.listLightData);
+  R3D_LIST_CLEAR(R3D_MOD_LIGHT.listLamps);
 }
 
 r3d_rect_t r3d_light_screen_rect(const r3d_light_data_t *light, int w, int h) {

@@ -88,6 +88,16 @@ typedef enum R3D_AntiAliasingPreset {
 } R3D_AntiAliasingPreset;
 
 /**
+ * @brief How the opaque surfaces of a frame are drawn and lit.
+ *
+ * See docs/render_paths.md for what each path draws.
+ */
+typedef enum R3D_RenderPath {
+    R3D_RENDER_PATH_DEFERRED,   ///< Surfaces into a G-buffer, lit by passes over the picture. Every effect. The default.
+    R3D_RENDER_PATH_FORWARD,    ///< Surfaces lit while they are drawn, without a G-buffer. For GPUs that draw in tiles (phones); effects that need the G-buffer are off.
+} R3D_RenderPath;
+
+/**
  * @brief Aspect ratio handling modes for rendering.
  */
 typedef enum R3D_AspectMode {
@@ -200,6 +210,24 @@ R3DAPI void R3D_GetResolution(int* width, int* height);
  * @param height New internal height in pixels.
  */
 R3DAPI void R3D_SetResolution(int width, int height);
+
+/**
+ * @brief Retrieves the current render path.
+ *
+ * @return The currently active R3D_RenderPath.
+ */
+R3DAPI R3D_RenderPath R3D_GetRenderPath(void);
+
+/**
+ * @brief Sets the render path.
+ *
+ * Takes effect with the next R3D_Begin(). The forward path's shaders are compiled
+ * when it first draws, so the first frame after a change takes longer.
+ *
+ * @param path The desired R3D_RenderPath.
+ * @note An invalid path gives the deferred one.
+ */
+R3DAPI void R3D_SetRenderPath(R3D_RenderPath path);
 
 /**
  * @brief Retrieves the current anti-aliasing mode used for rendering.

@@ -13,6 +13,9 @@
 // ================================
 
 #include <lib/math.glsl>
+#if defined(SKY_FOG)     // (the forward path, which has no fog pass)
+#include <wrap/fog.glsl>
+#endif
 
 // ================================
 // In - Varyings
@@ -44,4 +47,7 @@ void main()
     vec3 direction = normalize(vViewRay);
     direction = M_Rotate3D(direction, uRotation);
     FragColor = vec4(textureLod(uSkyMap, direction, uLod).rgb * uEnergy, 1.0);
+#if defined(SKY_FOG)
+    FragColor.rgb = mix(FragColor.rgb, uFog.color.rgb, uFog.skyAffect);
+#endif
 }

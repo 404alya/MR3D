@@ -16,6 +16,7 @@
 #include "../r3d_core_state.h"
 #include "./r3d_driver.h"   // r3d_driver_check_ext
 #include "./r3d_target.h"   // r3d_target_max_count
+#include "./r3d_light.h"    // R3D_SHADOW_OMNI_TIERS
 
 // ========================================
 // SHADER CODE INCLUDES
@@ -35,6 +36,7 @@
 #include <shaders/pyramid.frag.h>
 #include <shaders/shadow_minmax.frag.h>
 #include <shaders/depth_copy.frag.h>
+#include <shaders/linear_depth.frag.h>
 #include <shaders/texture_bc7.frag.h>
 #include <shaders/fog_sunvol.frag.h>
 #include <shaders/ssao.frag.h>
@@ -61,6 +63,7 @@
 #include <shaders/scene.vert.h>
 #include <shaders/geometry.frag.h>
 #include <shaders/forward.frag.h>
+#include <shaders/lit.frag.h>
 #include <shaders/unlit.frag.h>
 #include <shaders/depth.frag.h>
 #include <shaders/depth_cube.frag.h>
@@ -512,6 +515,21 @@ bool r3d_shader_load_prepare_depth_copy(r3d_shader_custom_t* custom)
 
     USE_SHADER(depthCopy);
     SET_SAMPLER(depthCopy, uSourceTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
+
+    return true;
+}
+
+bool r3d_shader_load_prepare_linear_depth(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    DECL_SHADER(r3d_shader_prepare_linear_depth_t, prepare, linearDepth);
+    LOAD_SHADER(linearDepth, SCREEN_VERT, LINEAR_DEPTH_FRAG);
+
+    SET_UNIFORM_BUFFER(linearDepth, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
+
+    USE_SHADER(linearDepth);
+    SET_SAMPLER(linearDepth, uDepthTex, R3D_SHADER_SAMPLER_SOURCE_2D_0);
 
     return true;
 }
@@ -1255,6 +1273,196 @@ bool r3d_shader_load_scene_forward_banks(r3d_shader_custom_t* custom)
     return load_scene_forward(custom, true);
 }
 
+// Which of the asked features a program of lit.frag can have: GLSL ES and WebGL guarantee 16
+// textures per fragment shader. It is the same on every GPU, so that a map looks the same everywhere
+static uint32_t lit_features_fit(const r3d_shader_custom_t* custom, uint32_t features)
+{
+    int samplers = 5;   // the four maps, the irradiance
+    for (int i = 0; custom && i < R3D_MAX_SHADER_SAMPLERS && custom->data.samplers[i].name[0] != '\0'; i++) samplers++;
+    if (features & R3D_LIT_SUN) samplers += 1;
+    if (features & R3D_LIT_LAMPS) samplers += 3;     // (the corners counted without LAMP_FADES too: what fits must not change with it)
+    if (features & R3D_LIT_SKY_VIS) samplers += 1;
+    if (features & R3D_LIT_BANKS) samplers += 2;
+    if (features & R3D_LIT_SPOT) samplers += 1;
+    for (int t = 0; t < R3D_SHADOW_OMNI_TIERS; t++) samplers += (features & (R3D_LIT_OMNI_0 << t)) != 0;
+
+    // Shadows of lamps go first, those of the smallest point lights before the others
+    for (int t = R3D_SHADOW_OMNI_TIERS - 1; t >= 0 && samplers > 16; t--)
+    {
+        if (features & (R3D_LIT_OMNI_0 << t)) samplers--;
+        features &= ~(uint32_t)(R3D_LIT_OMNI_0 << t);
+    }
+    if (samplers > 16 && (features & R3D_LIT_SPOT))
+    {
+        features &= ~(uint32_t)R3D_LIT_SPOT;
+        samplers--;
+    }
+    R3D_ASSERT(samplers <= 16);
+    return features;
+}
+
+static bool load_scene_lit(r3d_shader_scene_lit_t* lit, r3d_shader_custom_t* custom)
+{
+    static const char* const OMNI_DEFINES[] = {"LIT_OMNI_0", "LIT_OMNI_1", "LIT_OMNI_2", "LIT_OMNI_3"};
+    _Static_assert(R3D_ARRAY_SIZE(OMNI_DEFINES) == R3D_SHADOW_OMNI_TIERS, "a define per tier");
+
+    char defNumIlluminationProbes[32] = {0};
+    char defNumReflectionProbes[32]   = {0};
+    r3d_string_format(defNumIlluminationProbes, sizeof(defNumIlluminationProbes), "MAX_ILLUMINATION_PROBES %i", R3D_SHADER_PROBE_ILLUMINATION_UBO_CAP);
+    r3d_string_format(defNumReflectionProbes, sizeof(defNumReflectionProbes), "MAX_REFLECTION_PROBES %i", R3D_SHADER_PROBE_REFLECTION_UBO_CAP);
+
+    const uint32_t f = lit->features;
+    const char* VS_DEFINES[] = {"STAGE_VERT", "FORWARD"};
+    const char* FS_DEFINES[14 + R3D_ARRAY_SIZE(OMNI_DEFINES)] = {
+        "STAGE_FRAG", "FORWARD", defNumIlluminationProbes, defNumReflectionProbes,
+        (f & R3D_LIT_ALPHA) ? "LIT_ALPHA" : "R3D_NO_ALPHA_TEST",
+        (f & R3D_LIT_SUN) ? "LIT_SUN" : NULL,
+        (f & R3D_LIT_LAMPS) ? "LIT_LAMPS" : NULL,
+        (f & R3D_LIT_SKY_VIS) ? "LIT_SKY_VIS" : NULL,
+        (f & R3D_LIT_SKY_EDGES) ? "LIT_SKY_EDGES" : NULL,
+        (f & R3D_LIT_BANKS) ? "FOG_BANKS" : NULL,
+        (f & R3D_LIT_SPOT) ? "LIT_SHADOW_SPOT" : NULL,
+        (f & R3D_LIT_LAMP_MORE) ? "LIT_LAMP_MORE" : NULL,
+        (f & R3D_LIT_LAMP_FADES) ? "LIT_LAMP_FADES" : NULL,
+    };
+    for (int t = 0; t < R3D_SHADOW_OMNI_TIERS; t++)
+    {
+        if (!(f & (R3D_LIT_OMNI_0 << t))) continue;
+        FS_DEFINES[13] = "LIT_SHADOW_OMNI";
+        FS_DEFINES[14 + t] = OMNI_DEFINES[t];
+    }
+
+    const char* userCode = custom ? custom->program->userCode : NULL;
+
+    shader_source_desc_t desc = {
+        .vsTemplate    = SCENE_VERT,
+        .vsDefines     = VS_DEFINES,
+        .vsDefineCount = R3D_ARRAY_SIZE(VS_DEFINES),
+        .fsTemplate    = LIT_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+        .userCode      = userCode,
+    };
+
+    LOAD_SHADER_EX(lit, desc);
+    if (lit->id == 0) return false;
+
+    SET_UNIFORM_BUFFER(lit, FrameBlock, R3D_SHADER_BLOCK_SLOT_FRAME);
+    SET_UNIFORM_BUFFER(lit, ViewBlock, R3D_SHADER_BLOCK_SLOT_VIEW);
+    SET_UNIFORM_BUFFER(lit, EnvBlock, R3D_SHADER_BLOCK_SLOT_ENV);
+    SET_UNIFORM_BUFFER(lit, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    if (f & R3D_LIT_SUN) SET_UNIFORM_BUFFER(lit, LightBlock, R3D_SHADER_BLOCK_SLOT_LIGHT);
+
+    if (userCode && strstr(userCode, "UserBlock") != NULL)
+    {
+        SET_UNIFORM_BUFFER(lit, UserBlock, R3D_SHADER_BLOCK_SLOT_USER);
+    }
+
+    // (what a variant doesn't have is at -1, which GL ignores)
+    GET_LOCATION(lit, uMatNormal);
+    GET_LOCATION(lit, uMatModel);
+    GET_LOCATION(lit, uAlbedoColor);
+    GET_LOCATION(lit, uEmissionColor);
+    GET_LOCATION(lit, uEmissionEnergy);
+    GET_LOCATION(lit, uTexCoordOffset);
+    GET_LOCATION(lit, uTexCoordScale);
+    GET_LOCATION(lit, uInstancing);
+    GET_LOCATION(lit, uSkinning);
+    GET_LOCATION(lit, uBillboard);
+    GET_LOCATION(lit, uAlphaCutoff);
+    GET_LOCATION(lit, uCutoffSign);
+    GET_LOCATION(lit, uNormalScale);
+    GET_LOCATION(lit, uOcclusion);
+    GET_LOCATION(lit, uRoughness);
+    GET_LOCATION(lit, uMetalness);
+    GET_LOCATION(lit, uSpecular);
+    GET_LOCATION(lit, uFade);
+    GET_LOCATION(lit, uSunNormalOffset);
+    GET_LOCATION(lit, uLampGrid);
+    GET_LOCATION(lit, uSkyVisMin);
+    GET_LOCATION(lit, uSkyVisInvExtent);
+    GET_LOCATION(lit, uSkyVisParams);
+    GET_LOCATION(lit, uBankBlend);
+
+    USE_SHADER(lit);
+
+    SET_SAMPLER(lit, uBoneMatricesTex, R3D_SHADER_SAMPLER_BONE_MATRICES);
+    SET_SAMPLER(lit, uAlbedoMap, R3D_SHADER_SAMPLER_MAP_ALBEDO);
+    SET_SAMPLER(lit, uEmissionMap, R3D_SHADER_SAMPLER_MAP_EMISSION);
+    SET_SAMPLER(lit, uNormalMap, R3D_SHADER_SAMPLER_MAP_NORMAL);
+    SET_SAMPLER(lit, uOrmMap, R3D_SHADER_SAMPLER_MAP_ORM);
+    SET_SAMPLER(lit, uIrradianceTex, R3D_SHADER_SAMPLER_IBL_IRRADIANCE);
+    SET_SAMPLER(lit, uShadowDirTex, R3D_SHADER_SAMPLER_SHADOW_DIR);
+    SET_SAMPLER(lit, uLampCells, R3D_SHADER_SAMPLER_LAMP_CELLS);
+    SET_SAMPLER(lit, uLampCorners, R3D_SHADER_SAMPLER_LAMP_CORNERS);
+    SET_SAMPLER(lit, uLampData, R3D_SHADER_SAMPLER_LAMP_DATA);
+    SET_SAMPLER(lit, uShadowSpotTex, R3D_SHADER_SAMPLER_SHADOW_SPOT);
+    SET_SAMPLER(lit, uShadowOmniTex, R3D_SHADER_SAMPLER_SHADOW_OMNI);
+    SET_SAMPLER(lit, uShadowOmniTex1, R3D_SHADER_SAMPLER_SHADOW_OMNI_1);
+    SET_SAMPLER(lit, uShadowOmniTex2, R3D_SHADER_SAMPLER_SHADOW_OMNI_2);
+    SET_SAMPLER(lit, uShadowOmniTex3, R3D_SHADER_SAMPLER_SHADOW_OMNI_3);
+    SET_SAMPLER(lit, uSkyVisTex, R3D_SHADER_SAMPLER_LIT_SKY_VIS);
+    SET_SAMPLER(lit, uBankLightTex, R3D_SHADER_SAMPLER_FOG_BANK_LIGHT);
+    SET_SAMPLER(lit, uBankRangeTex, R3D_SHADER_SAMPLER_FOG_BANK_RANGE);
+
+    if (custom != NULL)
+    {
+        set_custom_samplers(lit->id, custom);
+    }
+
+    return true;
+}
+
+r3d_shader_scene_lit_t* r3d_shader_use_lit(r3d_shader_custom_t* custom, uint32_t features)
+{
+    r3d_shader_lit_list_t* list = custom ? &custom->program->scene.lit : &R3D_MOD_SHADER.scene.lit;
+
+    r3d_shader_scene_lit_t* lit = NULL;
+    for (int i = 0; i < list->count && lit == NULL; i++)
+    {
+        if (list->programs[i]->asked == features) lit = list->programs[i];
+    }
+
+    if (lit == NULL)
+    {
+        if (list->count == list->capacity)
+        {
+            list->capacity = list->capacity > 0 ? 2 * list->capacity : 4;
+            list->programs = r3d_realloc(list->programs, (size_t)list->capacity * sizeof(*list->programs));
+        }
+        lit = r3d_zalloc(sizeof(*lit));
+        lit->asked = features;
+        lit->features = lit_features_fit(custom, features);
+        list->programs[list->count++] = lit;    // (one that fails stays: it isn't tried again every frame)
+        R3D_MOD_SHADER.currentProgram = 0;      // (the loader makes the new one current)
+        load_scene_lit(lit, custom);
+    }
+    if (lit->id == 0) return NULL;
+
+    if (R3D_MOD_SHADER.currentProgram != lit->id)
+    {
+        R3D_MOD_SHADER.currentProgram = lit->id;
+        glUseProgram(lit->id);
+    }
+    if (custom != NULL)
+    {
+        r3d_shader_custom_bind_samplers(custom);
+        r3d_shader_custom_bind_uniforms(custom);
+    }
+    return lit;
+}
+
+static void unload_lit(r3d_shader_lit_list_t* list)
+{
+    for (int i = 0; i < list->count; i++)
+    {
+        if (list->programs[i]->id != 0) glDeleteProgram(list->programs[i]->id);
+        r3d_free(list->programs[i]);
+    }
+    r3d_free(list->programs);
+    memset(list, 0, sizeof(*list));
+}
+
 static bool load_scene_unlit(r3d_shader_custom_t *custom, bool banks)   // (banks: read the fog banks)
 {
     const char* VS_DEFINES[] = {"STAGE_VERT", "UNLIT"};
@@ -1339,13 +1547,8 @@ bool r3d_shader_load_scene_background(r3d_shader_custom_t* custom)
     return true;
 }
 
-bool r3d_shader_load_scene_skybox(r3d_shader_custom_t* custom)
+static void setup_skybox(r3d_shader_scene_skybox_t* skybox)
 {
-    R3D_UNUSED(custom);
-
-    DECL_SHADER(r3d_shader_scene_skybox_t, scene, skybox);
-    LOAD_SHADER(skybox, SKYBOX_VERT, SKYBOX_FRAG);
-
     GET_LOCATION(skybox, uMatInvView);
     GET_LOCATION(skybox, uMatInvProj);
     GET_LOCATION(skybox, uRotation);
@@ -1355,6 +1558,37 @@ bool r3d_shader_load_scene_skybox(r3d_shader_custom_t* custom)
     USE_SHADER(skybox);
 
     SET_SAMPLER(skybox, uSkyMap, R3D_SHADER_SAMPLER_SOURCE_CUBE_0);
+}
+
+bool r3d_shader_load_scene_skybox(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    DECL_SHADER(r3d_shader_scene_skybox_t, scene, skybox);
+    LOAD_SHADER(skybox, SKYBOX_VERT, SKYBOX_FRAG);
+    setup_skybox(skybox);
+
+    return true;
+}
+
+bool r3d_shader_load_scene_skybox_fog(r3d_shader_custom_t* custom)
+{
+    R3D_UNUSED(custom);
+
+    const char* FS_DEFINES[] = {"SKY_FOG"};
+    shader_source_desc_t desc = {
+        .vsTemplate    = SKYBOX_VERT,
+        .fsTemplate    = SKYBOX_FRAG,
+        .fsDefines     = FS_DEFINES,
+        .fsDefineCount = R3D_ARRAY_SIZE(FS_DEFINES),
+    };
+
+    DECL_SHADER(r3d_shader_scene_skybox_t, scene, skyboxFog);
+    LOAD_SHADER_EX(skyboxFog, desc);
+    if (skyboxFog->id == 0) return false;
+
+    SET_UNIFORM_BUFFER(skyboxFog, FxBlock, R3D_SHADER_BLOCK_SLOT_FX);
+    setup_skybox(skyboxFog);
 
     return true;
 }
@@ -2371,6 +2605,7 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(prepare.pyramid);
     UNLOAD_SHADER(prepare.shadowMinMax);
     UNLOAD_SHADER(prepare.depthCopy);
+    UNLOAD_SHADER(prepare.linearDepth);
     UNLOAD_SHADER(prepare.textureBc7);
     UNLOAD_SHADER(prepare.fogSunVol);
     UNLOAD_SHADER(prepare.downsample);
@@ -2399,8 +2634,10 @@ void r3d_shader_quit(void)
     UNLOAD_SHADER(scene.unlit);
     UNLOAD_SHADER(scene.forwardBanks);
     UNLOAD_SHADER(scene.unlitBanks);
+    unload_lit(&R3D_MOD_SHADER.scene.lit);
     UNLOAD_SHADER(scene.background);
     UNLOAD_SHADER(scene.skybox);
+    UNLOAD_SHADER(scene.skyboxFog);
     UNLOAD_SHADER(scene.depth);
     UNLOAD_SHADER(scene.depthCube);
     UNLOAD_SHADER(scene.probeForward);
@@ -2479,6 +2716,12 @@ static const uint8_t WEB_SAMPLER_UNITS[R3D_SHADER_SAMPLER_COUNT] = {
     [R3D_SHADER_SAMPLER_FOG_BANK_NOISE] = 2,
     [R3D_SHADER_SAMPLER_FOG_BANK_LIGHT] = 28,
     [R3D_SHADER_SAMPLER_FOG_BANK_RANGE] = 29,
+
+    // The forward path, which has no G-buffer: next to a material's maps, the shadows and the banks' two
+    [R3D_SHADER_SAMPLER_LAMP_CELLS] = 27,
+    [R3D_SHADER_SAMPLER_LAMP_CORNERS] = 30,
+    [R3D_SHADER_SAMPLER_LAMP_DATA] = 26,
+    [R3D_SHADER_SAMPLER_LIT_SKY_VIS] = 25,
 
     // Passes after the lighting, which read no shadow or ambient arrays
     [R3D_SHADER_SAMPLER_BUFFER_SCENE] = 11,
@@ -2661,6 +2904,7 @@ void r3d_shader_custom_free(r3d_shader_custom_t* custom)
             DELETE_PROGRAM(custom->program->scene.unlit.id);
             DELETE_PROGRAM(custom->program->scene.forwardBanks.id);
             DELETE_PROGRAM(custom->program->scene.unlitBanks.id);
+            unload_lit(&custom->program->scene.lit);
             DELETE_PROGRAM(custom->program->scene.depth.id);
             DELETE_PROGRAM(custom->program->scene.depthCube.id);
             DELETE_PROGRAM(custom->program->scene.probeForward.id);

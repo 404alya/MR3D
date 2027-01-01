@@ -171,6 +171,8 @@ extern struct r3d_light {
     r3d_light_shadow_array_t omniTiers[R3D_SHADOW_OMNI_TIERS - 1];
     r3d_list_t* listShadowJobs;
     r3d_list_t* listLightData;
+    r3d_list_t* listLamps;              // every spot and omni light pushed, in view or not, in their
+                                        // order: r3d_lampgrid.c. Empty on the deferred path
     r3d_light_fog_sunvol_t fogSunVol;   // baked sun visibility for the fog
     GLuint fallback2DArray;             // 1x1x1 depth array, bound while an array has no texture
     GLuint fallbackCubeArray;           // 1-layer depth cube array, likewise

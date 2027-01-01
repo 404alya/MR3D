@@ -370,8 +370,14 @@ typedef enum {
   R3D_SHADER_SAMPLER_FOG_BANK_LIGHT = 47,
   R3D_SHADER_SAMPLER_FOG_BANK_RANGE = 48,
 
+  // The forward path: its lamp grid, and the sky visibility next to a material's maps
+  R3D_SHADER_SAMPLER_LAMP_CELLS = 49,
+  R3D_SHADER_SAMPLER_LAMP_CORNERS = 50,
+  R3D_SHADER_SAMPLER_LAMP_DATA = 51,
+  R3D_SHADER_SAMPLER_LIT_SKY_VIS = 52,
+
   // Custom samplers
-  R3D_SHADER_SAMPLER_CUSTOM_1D = 49,
+  R3D_SHADER_SAMPLER_CUSTOM_1D = 53,
   R3D_SHADER_SAMPLER_CUSTOM_2D =
       R3D_SHADER_SAMPLER_CUSTOM_1D + R3D_MAX_SHADER_SAMPLERS,
   R3D_SHADER_SAMPLER_CUSTOM_3D =
@@ -443,6 +449,10 @@ static const GLenum R3D_MOD_SHADER_SAMPLER_TYPES[R3D_SHADER_SAMPLER_COUNT] = {
     [R3D_SHADER_SAMPLER_FOG_BANK_NOISE] = GL_TEXTURE_3D,
     [R3D_SHADER_SAMPLER_FOG_BANK_LIGHT] = GL_TEXTURE_2D,
     [R3D_SHADER_SAMPLER_FOG_BANK_RANGE] = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_LAMP_CELLS] = GL_TEXTURE_3D,
+    [R3D_SHADER_SAMPLER_LAMP_CORNERS] = GL_TEXTURE_3D,
+    [R3D_SHADER_SAMPLER_LAMP_DATA] = GL_TEXTURE_2D,
+    [R3D_SHADER_SAMPLER_LIT_SKY_VIS] = GL_TEXTURE_3D,
 
     // NOTE: Custom samplers are defined at initialization
     //       time in `R3D_MOD_SHADER.samplerTargets`
@@ -825,6 +835,11 @@ typedef struct {
 
 typedef struct {
   GLuint id;
+  r3d_shader_uniform_sampler_t uDepthTex;
+} r3d_shader_prepare_linear_depth_t;
+
+typedef struct {
+  GLuint id;
   r3d_shader_uniform_sampler_t uSourceTex;
   r3d_shader_uniform_int_t uLevel;
   r3d_shader_uniform_int_t uColor;
@@ -1057,6 +1072,75 @@ typedef struct {
   r3d_shader_uniform_sampler_t uBankRangeTex;
   r3d_shader_uniform_int_t uBankBlend;
 } r3d_shader_scene_forward_t;
+
+// What a program of lit.frag is built with. R3D_LIT_OMNI_0 << t: the shadows
+// of point lights whose map is a cube of tier t
+typedef enum {
+  R3D_LIT_ALPHA = 1 << 0,
+  R3D_LIT_SUN = 1 << 1,
+  R3D_LIT_LAMPS = 1 << 2,
+  R3D_LIT_SKY_VIS = 1 << 3,
+  R3D_LIT_BANKS = 1 << 4,
+  R3D_LIT_SPOT = 1 << 5,
+  R3D_LIT_SKY_EDGES = 1 << 6,   //< with SKY_VIS: the volume has its edge words
+  R3D_LIT_OMNI_0 = 1 << 7,
+  R3D_LIT_LAMP_MORE = 1 << 11,  //< with LAMPS: cells with a second texel
+  R3D_LIT_LAMP_FADES = 1 << 12, //< with LAMPS: lamps that a cell left out
+} r3d_shader_lit_feature_t;
+
+typedef struct {
+  GLuint id;                //< 0: it didn't compile
+  uint32_t asked;           //< the features it was asked for with: what finds it
+  uint32_t features;        //< those it has: without what its samplers left no room for
+  r3d_shader_uniform_sampler_t uBoneMatricesTex;
+  r3d_shader_uniform_mat4_t uMatModel;
+  r3d_shader_uniform_mat4_t uMatNormal;
+  r3d_shader_uniform_col4_t uAlbedoColor;
+  r3d_shader_uniform_float_t uEmissionEnergy;
+  r3d_shader_uniform_col3_t uEmissionColor;
+  r3d_shader_uniform_vec2_t uTexCoordOffset;
+  r3d_shader_uniform_vec2_t uTexCoordScale;
+  r3d_shader_uniform_int_t uInstancing;
+  r3d_shader_uniform_int_t uSkinning;
+  r3d_shader_uniform_int_t uBillboard;
+  r3d_shader_uniform_sampler_t uAlbedoMap;
+  r3d_shader_uniform_sampler_t uEmissionMap;
+  r3d_shader_uniform_sampler_t uNormalMap;
+  r3d_shader_uniform_sampler_t uOrmMap;
+  r3d_shader_uniform_float_t uAlphaCutoff;
+  r3d_shader_uniform_float_t uCutoffSign;
+  r3d_shader_uniform_float_t uNormalScale;
+  r3d_shader_uniform_float_t uOcclusion;
+  r3d_shader_uniform_float_t uRoughness;
+  r3d_shader_uniform_float_t uMetalness;
+  r3d_shader_uniform_float_t uSpecular;
+  r3d_shader_uniform_vec2_t uFade;
+  r3d_shader_uniform_sampler_t uIrradianceTex;
+  r3d_shader_uniform_sampler_t uShadowDirTex;
+  r3d_shader_uniform_float_t uSunNormalOffset;
+  r3d_shader_uniform_sampler_t uLampCells;
+  r3d_shader_uniform_sampler_t uLampCorners;
+  r3d_shader_uniform_sampler_t uLampData;
+  r3d_shader_uniform_vec4_t uLampGrid;
+  r3d_shader_uniform_sampler_t uShadowSpotTex;
+  r3d_shader_uniform_sampler_t uShadowOmniTex;
+  r3d_shader_uniform_sampler_t uShadowOmniTex1;
+  r3d_shader_uniform_sampler_t uShadowOmniTex2;
+  r3d_shader_uniform_sampler_t uShadowOmniTex3;
+  r3d_shader_uniform_sampler_t uSkyVisTex;
+  r3d_shader_uniform_vec3_t uSkyVisMin;
+  r3d_shader_uniform_vec3_t uSkyVisInvExtent;
+  r3d_shader_uniform_vec3_t uSkyVisParams;
+  r3d_shader_uniform_sampler_t uBankLightTex;
+  r3d_shader_uniform_sampler_t uBankRangeTex;
+  r3d_shader_uniform_int_t uBankBlend;
+} r3d_shader_scene_lit_t;
+
+// The programs of lit.frag one surface shader has been drawn with so far
+typedef struct {
+  r3d_shader_scene_lit_t **programs;
+  int count, capacity;
+} r3d_shader_lit_list_t;
 
 typedef struct {
   GLuint id;
@@ -1474,6 +1558,7 @@ typedef struct {
       r3d_shader_scene_unlit_t unlit;
       r3d_shader_scene_forward_t forwardBanks;      //< Fogged by the fog banks in front
       r3d_shader_scene_unlit_t unlitBanks;
+      r3d_shader_lit_list_t lit;                    //< The forward path's (r3d_shader_use_lit)
       r3d_shader_scene_depth_t depth;
       r3d_shader_scene_depth_cube_t depthCube;
       r3d_shader_scene_probe_forward_t probeForward;
@@ -1542,6 +1627,7 @@ extern struct r3d_mod_shader {
     r3d_shader_prepare_pyramid_t pyramid;
     r3d_shader_prepare_shadow_minmax_t shadowMinMax;
     r3d_shader_prepare_depth_copy_t depthCopy;
+    r3d_shader_prepare_linear_depth_t linearDepth;
     r3d_shader_prepare_texture_bc7_t textureBc7;
     r3d_shader_prepare_fog_sunvol_t fogSunVol;
     r3d_shader_prepare_downsample_t downsample;
@@ -1578,8 +1664,10 @@ extern struct r3d_mod_shader {
     r3d_shader_scene_unlit_t unlit;
     r3d_shader_scene_forward_t forwardBanks;        //< Fogged by the fog banks in front
     r3d_shader_scene_unlit_t unlitBanks;
+    r3d_shader_lit_list_t lit;                      //< The forward path's (r3d_shader_use_lit)
     r3d_shader_scene_background_t background;
     r3d_shader_scene_skybox_t skybox;
+    r3d_shader_scene_skybox_t skyboxFog;            //< Behind the distance fog: the forward path's
     r3d_shader_scene_depth_t depth;
     r3d_shader_scene_depth_cube_t depthCube;
     r3d_shader_scene_probe_forward_t probeForward;
@@ -1640,6 +1728,7 @@ bool r3d_shader_load_prepare_blur_up(r3d_shader_custom_t *custom);
 bool r3d_shader_load_prepare_pyramid(r3d_shader_custom_t *custom);
 bool r3d_shader_load_prepare_shadow_minmax(r3d_shader_custom_t *custom);
 bool r3d_shader_load_prepare_depth_copy(r3d_shader_custom_t *custom);
+bool r3d_shader_load_prepare_linear_depth(r3d_shader_custom_t *custom);
 bool r3d_shader_load_prepare_texture_bc7(r3d_shader_custom_t *custom);
 bool r3d_shader_load_prepare_fog_sunvol(r3d_shader_custom_t *custom);
 bool r3d_shader_load_prepare_downsample(r3d_shader_custom_t *custom);
@@ -1687,6 +1776,7 @@ bool r3d_shader_load_scene_forward(r3d_shader_custom_t *custom);
 bool r3d_shader_load_scene_unlit(r3d_shader_custom_t *custom);
 bool r3d_shader_load_scene_background(r3d_shader_custom_t *custom);
 bool r3d_shader_load_scene_skybox(r3d_shader_custom_t *custom);
+bool r3d_shader_load_scene_skybox_fog(r3d_shader_custom_t *custom);
 bool r3d_shader_load_scene_depth(r3d_shader_custom_t *custom);
 bool r3d_shader_load_scene_depth_cube(r3d_shader_custom_t *custom);
 bool r3d_shader_load_scene_probe_forward(r3d_shader_custom_t *custom);
@@ -1745,6 +1835,7 @@ static const struct r3d_shader_loader {
     r3d_shader_loader_func pyramid;
     r3d_shader_loader_func shadowMinMax;
     r3d_shader_loader_func depthCopy;
+    r3d_shader_loader_func linearDepth;
     r3d_shader_loader_func textureBc7;
     r3d_shader_loader_func fogSunVol;
     r3d_shader_loader_func downsample;
@@ -1781,6 +1872,7 @@ static const struct r3d_shader_loader {
     r3d_shader_loader_func unlit;
     r3d_shader_loader_func background;
     r3d_shader_loader_func skybox;
+    r3d_shader_loader_func skyboxFog;
     r3d_shader_loader_func depth;
     r3d_shader_loader_func depthCube;
     r3d_shader_loader_func probeForward;
@@ -1837,6 +1929,7 @@ static const struct r3d_shader_loader {
             .pyramid = r3d_shader_load_prepare_pyramid,
             .shadowMinMax = r3d_shader_load_prepare_shadow_minmax,
             .depthCopy = r3d_shader_load_prepare_depth_copy,
+            .linearDepth = r3d_shader_load_prepare_linear_depth,
             .textureBc7 = r3d_shader_load_prepare_texture_bc7,
             .fogSunVol = r3d_shader_load_prepare_fog_sunvol,
             .downsample = r3d_shader_load_prepare_downsample,
@@ -1890,6 +1983,7 @@ static const struct r3d_shader_loader {
             .unlit = r3d_shader_load_scene_unlit,
             .background = r3d_shader_load_scene_background,
             .skybox = r3d_shader_load_scene_skybox,
+            .skyboxFog = r3d_shader_load_scene_skybox_fog,
             .depth = r3d_shader_load_scene_depth,
             .depthCube = r3d_shader_load_scene_depth_cube,
             .probeForward = r3d_shader_load_scene_probe_forward,
@@ -1983,6 +2077,14 @@ static inline int r3d_shader_sampler_unit(r3d_shader_sampler_t sampler) {
  * Called by `R3D_SHADER_BIND_SAMPLER`, no need to call it manually.
  */
 void r3d_shader_bind_sampler(r3d_shader_sampler_t sampler, GLuint texture);
+
+/*
+ * Makes the program of lit.frag with these features (r3d_shader_lit_feature_t) current, for a
+ * surface shader or NULL for none, and binds the shader's own samplers and uniforms. It is
+ * compiled on its first use; NULL when that failed (logged once).
+ */
+r3d_shader_scene_lit_t *r3d_shader_use_lit(r3d_shader_custom_t *custom,
+                                           uint32_t features);
 
 /*
  * Upload and bind the specified uniform block with the provided data.

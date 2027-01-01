@@ -239,6 +239,9 @@ void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bo
  */
 void r3d_target_forget_colors(int count);
 
+/* The same for its depth and stencil */
+void r3d_target_forget_depth(void);
+
 /*
  * Creates (or retrieves) and binds an FBO with the requested attachment combination.
  * Attachment locations follow the order of targets (COLOR0 = targets[0], etc).

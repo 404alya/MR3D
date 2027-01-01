@@ -32,6 +32,7 @@
 #include "./modules/r3d_light.h"
 #include "./modules/r3d_env.h"
 #include "./modules/r3d_fogbank.h"  //
+#include "./modules/r3d_lampgrid.h"
 
 // ========================================
 // HELPER MACROS
@@ -279,6 +280,11 @@ static void pass_fog_banks(r3d_target_t sceneTarget, int groupCount);
 static void pass_scene_forward(r3d_target_t sceneTarget, bool fogBanks);
 static void pass_scene_background(r3d_target_t sceneTarget);
 
+// The forward path (docs/render_paths.md)
+static void forward_leave_out(void);
+static void pass_forward_frame(r3d_target_t sceneTarget, int bankGroups);
+static bool forward_keeps_screen_shader(R3D_ScreenShader* shader);
+
 static r3d_target_t pass_post_setup(r3d_target_t sceneTarget);
 static r3d_target_t pass_post_dof(r3d_target_t sceneTarget);
 static r3d_target_t pass_post_bloom(r3d_target_t sceneTarget, bool apply);
@@ -320,6 +326,7 @@ void R3D_BeginPro(R3D_View view)
     rlDrawRenderBatchActive();
     update_view_state(view);
     R3D.screen = view.target;
+    R3D.framePath = R3D.renderPath;
     r3d_env_probe_clear();
     r3d_render_clear();
     r3d_light_clear();
@@ -340,6 +347,7 @@ void R3D_BeginProbeFace(uint32_t handle, int face, R3D_Camera camera)
     R3D_BeginPro((R3D_View) { .camera = camera, .viewport = { 0.0f, 0.0f, 1.0f, 1.0f } });
     R3D.aspectMode = mode;
 
+    R3D.framePath = R3D_RENDER_PATH_DEFERRED;   // (a probe sees what the ambient pass lights)
     probeFace.active = true;
     probeFace.layer = (int)handle - 1;
     probeFace.face = face;
@@ -371,6 +379,16 @@ static void pass_probe_face(r3d_target_t sceneTarget)
 void R3D_End(void)
 {
     PROF_FRAME_BEGIN();
+
+    // The forward path draws without some of the environment's effects: they are off until the end of the frame
+    bool forward = R3D.framePath == R3D_RENDER_PATH_FORWARD;
+    R3D_Environment environment = {0};
+    R3D_OutputMode outputMode = R3D.outputMode;
+    if (forward)
+    {
+        environment = R3D.environment;
+        forward_leave_out();
+    }
 
     // What the camera can't see, for the passes with other views
     bool otherViews = r3d_light_has_shadow_job() || R3D_MOD_LIGHT.fogSunVol.request.pending || r3d_env_has_any_probe_jobs();
@@ -445,112 +463,119 @@ void R3D_End(void)
     // The fog banks in view
     int bankGroups = r3d_fogbank_prepare(&R3D.viewState.frustum, R3D.viewState.viewProj, R3D.viewState.camera.position);
 
-    /* --- Clear all G-Buffer before writing in it --- */
-
-    r3d_driver_set_depth_mask(GL_TRUE);
-    r3d_driver_set_stencil_mask(0xFF);
-
-    // Where the geometry is drawn in two rounds (few targets: phones), each target is cleared
-    // in the framebuffer that draws into it first, right before: a tile-based GPU then starts its tiles
-    // empty instead of storing the cleared targets and reading them back. The rest: pass_scene_geometry
-    // (depth, radiance) and clear_late (scene)
-    if (hasOpaque && r3d_target_max_count() < 6)
-    {
-        R3D_TARGET_BIND_CLEAR(0, false, R3D_TARGET_SPECULAR);
-        R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_ALBEDO, R3D_TARGET_NORMAL, R3D_TARGET_GEOM_NORMAL, R3D_TARGET_ORM);
-    }
-    else R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_GBUFFER, R3D_TARGET_SPECULAR, R3D_TARGET_SCENE_0);
-
-    /* --- Deferred path for opaques and decals --- */
-
     r3d_target_t sceneTarget = R3D_TARGET_SCENE_0;
     r3d_target_t ssaoSource  = R3D_TARGET_INVALID;
     r3d_target_t ssilSource  = R3D_TARGET_INVALID;
     r3d_target_t ssgiSource  = R3D_TARGET_INVALID;
     r3d_target_t ssrSource   = R3D_TARGET_INVALID;
 
-    if (hasOpaque)
+    if (forward)
     {
-        PROF_PASS(R3D_PROFILER_GEOMETRY, pass_scene_geometry());
-
-        if (r3d_render_has_decals()) PROF_PASS(R3D_PROFILER_DECALS, pass_scene_decals());
-        if (r3d_light_has_visible()) PROF_PASS(R3D_PROFILER_LIGHTS, pass_deferred_lights());
-
-        bool ssao = R3D.environment.ssao.enabled;
-        bool ssil = R3D.environment.ssil.enabled;
-        bool ssgi = R3D.environment.ssgi.enabled;
-        bool ssr  = R3D.environment.ssr.enabled;
-        bool vfog = R3D.environment.volumetricFog.enabled;
-        bool dof  = R3D.environment.dof.mode;
-
-        if (ssil || ssgi || ssr || vfog || dof || bankGroups > 0)
-        {
-            PROF_BEGIN(R3D_PROFILER_PYRAMID);
-            // Only SSR reads the whole depth pyramid (SSGI, the fog and DoF
-            // use levels 0 and 1), so without SSR the pyramid stops at the last level SSIL
-            // reads (1 + R3D_TARGET_AO_MIPS), or at level 1 (SSAO reads level 0)
-            int aoTop = ssil ? 1 + R3D_TARGET_AO_MIPS : 1;
-            pass_prepare_pyramid(ssr ? r3d_target_get_max_level(R3D_TARGET_DEPTH) : aoTop);
-
-            if (ssil || ssgi || ssr) pass_prepare_downsample(R3D_TARGET_NORMAL, 1);
-            // skip ssr check for radiance, we re-downsample during ssr for the full ambient reflection
-            // SSIL's far taps read radiance levels 2 .. 1 + R3D_TARGET_AO_MIPS,
-            // downsampled with the pyramid's selector so each level matches its depth level
-            int radianceTop = ssil ? 1 + R3D_TARGET_AO_MIPS : 1;
-            if (ssil || ssgi)
-            {
-                for (int level = 1; level <= radianceTop; level++)
-                {
-                    pass_prepare_downsample(R3D_TARGET_RADIANCE, level);
-                }
-            }
-            PROF_END();
-        }
-
-        if (ssao) PROF_PASS(R3D_PROFILER_SSAO, ssaoSource = pass_prepare_ssao());
-        if (ssil) PROF_PASS(R3D_PROFILER_SSIL, ssilSource = pass_prepare_ssil());
-        if (ssgi) PROF_PASS(R3D_PROFILER_SSGI, ssgiSource = pass_prepare_ssgi());
-        // Without SSR (which reads the radiance after the ambient pass) and
-        // with the scene as output (the debug outputs show RADIANCE / SPECULAR), the ambient
-        // pass writes the composed scene itself; "compose" then reads 0 in the profiler
-        bool fuseCompose = !ssr && R3D.outputMode == R3D_OUTPUT_SCENE;
-        PROF_PASS(R3D_PROFILER_AMBIENT, pass_deferred_ambient(ssaoSource, ssilSource, ssgiSource,
-                                                              fuseCompose ? sceneTarget : R3D_TARGET_INVALID));
-
-        if (ssr) PROF_PASS(R3D_PROFILER_SSR, ssrSource = pass_prepare_ssr());
-        if (!fuseCompose) PROF_PASS(R3D_PROFILER_COMPOSE, pass_deferred_compose(sceneTarget, ssrSource));
+        pass_forward_frame(sceneTarget, bankGroups);
     }
     else
     {
-        // And clear all depth levels, needed for next passes like DoF
-        int numLevels = r3d_target_get_num_levels(R3D_TARGET_DEPTH);
-        for (int i = 1; i < numLevels; i++)
+        /* --- Clear all G-Buffer before writing in it --- */
+
+        r3d_driver_set_depth_mask(GL_TRUE);
+        r3d_driver_set_stencil_mask(0xFF);
+
+        // Where the geometry is drawn in two rounds (few targets: phones), each target is cleared
+        // in the framebuffer that draws into it first, right before: a tile-based GPU then starts its tiles
+        // empty instead of storing the cleared targets and reading them back. The rest: pass_scene_geometry
+        // (depth, radiance) and clear_late (scene)
+        if (hasOpaque && r3d_target_max_count() < 6)
         {
-            R3D_TARGET_BIND_CLEAR(i, true, R3D_TARGET_DEPTH);
+            R3D_TARGET_BIND_CLEAR(0, false, R3D_TARGET_SPECULAR);
+            R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_ALBEDO, R3D_TARGET_NORMAL, R3D_TARGET_GEOM_NORMAL, R3D_TARGET_ORM);
         }
+        else R3D_TARGET_BIND_CLEAR(0, true, R3D_TARGET_GBUFFER, R3D_TARGET_SPECULAR, R3D_TARGET_SCENE_0);
+
+        /* --- Deferred path for opaques and decals --- */
+
+        if (hasOpaque)
+        {
+            PROF_PASS(R3D_PROFILER_GEOMETRY, pass_scene_geometry());
+
+            if (r3d_render_has_decals()) PROF_PASS(R3D_PROFILER_DECALS, pass_scene_decals());
+            if (r3d_light_has_visible()) PROF_PASS(R3D_PROFILER_LIGHTS, pass_deferred_lights());
+
+            bool ssao = R3D.environment.ssao.enabled;
+            bool ssil = R3D.environment.ssil.enabled;
+            bool ssgi = R3D.environment.ssgi.enabled;
+            bool ssr  = R3D.environment.ssr.enabled;
+            bool vfog = R3D.environment.volumetricFog.enabled;
+            bool dof  = R3D.environment.dof.mode;
+
+            if (ssil || ssgi || ssr || vfog || dof || bankGroups > 0)
+            {
+                PROF_BEGIN(R3D_PROFILER_PYRAMID);
+                // Only SSR reads the whole depth pyramid (SSGI, the fog and DoF
+                // use levels 0 and 1), so without SSR the pyramid stops at the last level SSIL
+                // reads (1 + R3D_TARGET_AO_MIPS), or at level 1 (SSAO reads level 0)
+                int aoTop = ssil ? 1 + R3D_TARGET_AO_MIPS : 1;
+                pass_prepare_pyramid(ssr ? r3d_target_get_max_level(R3D_TARGET_DEPTH) : aoTop);
+
+                if (ssil || ssgi || ssr) pass_prepare_downsample(R3D_TARGET_NORMAL, 1);
+                // skip ssr check for radiance, we re-downsample during ssr for the full ambient reflection
+                // SSIL's far taps read radiance levels 2 .. 1 + R3D_TARGET_AO_MIPS,
+                // downsampled with the pyramid's selector so each level matches its depth level
+                int radianceTop = ssil ? 1 + R3D_TARGET_AO_MIPS : 1;
+                if (ssil || ssgi)
+                {
+                    for (int level = 1; level <= radianceTop; level++)
+                    {
+                        pass_prepare_downsample(R3D_TARGET_RADIANCE, level);
+                    }
+                }
+                PROF_END();
+            }
+
+            if (ssao) PROF_PASS(R3D_PROFILER_SSAO, ssaoSource = pass_prepare_ssao());
+            if (ssil) PROF_PASS(R3D_PROFILER_SSIL, ssilSource = pass_prepare_ssil());
+            if (ssgi) PROF_PASS(R3D_PROFILER_SSGI, ssgiSource = pass_prepare_ssgi());
+            // Without SSR (which reads the radiance after the ambient pass) and
+            // with the scene as output (the debug outputs show RADIANCE / SPECULAR), the ambient
+            // pass writes the composed scene itself; "compose" then reads 0 in the profiler
+            bool fuseCompose = !ssr && R3D.outputMode == R3D_OUTPUT_SCENE;
+            PROF_PASS(R3D_PROFILER_AMBIENT, pass_deferred_ambient(ssaoSource, ssilSource, ssgiSource,
+                                                                  fuseCompose ? sceneTarget : R3D_TARGET_INVALID));
+
+            if (ssr) PROF_PASS(R3D_PROFILER_SSR, ssrSource = pass_prepare_ssr());
+            if (!fuseCompose) PROF_PASS(R3D_PROFILER_COMPOSE, pass_deferred_compose(sceneTarget, ssrSource));
+        }
+        else
+        {
+            // And clear all depth levels, needed for next passes like DoF
+            int numLevels = r3d_target_get_num_levels(R3D_TARGET_DEPTH);
+            for (int i = 1; i < numLevels; i++)
+            {
+                R3D_TARGET_BIND_CLEAR(i, true, R3D_TARGET_DEPTH);
+            }
+        }
+
+        /* --- Then background/fog and forward rendering --- */
+
+        PROF_PASS(R3D_PROFILER_BACKGROUND, pass_scene_background(sceneTarget));
+
+        // With the volumetric fog on, its composition pass also applies the
+        // distance fog and the transmittance (one blend into the scene instead of three)
+        if (R3D.environment.volumetricFog.enabled)
+        {
+            pass_deferred_volumetric_fog(sceneTarget);
+        }
+        else if (R3D.environment.fog.mode != R3D_FOG_DISABLED)
+        {
+            PROF_PASS(R3D_PROFILER_FOG, pass_deferred_fog(sceneTarget));
+        }
+
+        if (bankGroups > 0)
+        {
+            PROF_PASS(R3D_PROFILER_FOG_BANKS, pass_fog_banks(sceneTarget, bankGroups));
+        }
+
+        PROF_PASS(R3D_PROFILER_FORWARD, pass_scene_forward(sceneTarget, bankGroups > 0));
     }
-
-    /* --- Then background/fog and forward rendering --- */
-
-    PROF_PASS(R3D_PROFILER_BACKGROUND, pass_scene_background(sceneTarget));
-
-    // With the volumetric fog on, its composition pass also applies the
-    // distance fog and the transmittance (one blend into the scene instead of three)
-    if (R3D.environment.volumetricFog.enabled)
-    {
-        pass_deferred_volumetric_fog(sceneTarget);
-    }
-    else if (R3D.environment.fog.mode != R3D_FOG_DISABLED)
-    {
-        PROF_PASS(R3D_PROFILER_FOG, pass_deferred_fog(sceneTarget));
-    }
-
-    if (bankGroups > 0)
-    {
-        PROF_PASS(R3D_PROFILER_FOG_BANKS, pass_fog_banks(sceneTarget, bankGroups));
-    }
-
-    PROF_PASS(R3D_PROFILER_FORWARD, pass_scene_forward(sceneTarget, bankGroups > 0));
 
     // A probe's face is the scene itself
     if (probeFace.active)
@@ -645,6 +670,12 @@ void R3D_End(void)
 
     r3d_stack_reset(R3D.stack);
     cleanup_after_render();
+
+    if (forward)
+    {
+        R3D.environment = environment;
+        R3D.outputMode = outputMode;
+    }
 
     PROF_FRAME_END();
 }
@@ -3686,6 +3717,411 @@ void pass_scene_background(r3d_target_t sceneTarget)
     R3D_RENDER_SCREEN();
 }
 
+// ========================================
+// THE FORWARD PATH (docs/render_paths.md)
+// ========================================
+
+// What a frame of the forward path is lit by, the same for all its draws
+static struct {
+    uint32_t features;      // r3d_shader_lit_feature_t, without what depends on the material
+    Vector4 grid;
+} forwardLit;
+
+// R3D_TARGET_DEPTH holds this frame's depths
+static bool forwardDepth;
+
+#define FORWARD_LEAVES_OUT(on, what)                                                    \
+do {                                                                                    \
+    static bool logged = false;                                                         \
+    if ((on) && !logged)                                                                \
+    {                                                                                   \
+        logged = true;                                                                  \
+        R3D_TRACELOG(LOG_INFO, "The forward render path draws without " what);          \
+    }                                                                                   \
+} while(0)
+
+// Switches off what the path can't draw (R3D_End puts the environment back)
+void forward_leave_out(void)
+{
+    R3D_Environment* env = &R3D.environment;
+
+    FORWARD_LEAVES_OUT(env->ssao.enabled, "SSAO");
+    FORWARD_LEAVES_OUT(env->ssil.enabled, "SSIL");
+    FORWARD_LEAVES_OUT(env->ssgi.enabled, "SSGI");
+    FORWARD_LEAVES_OUT(env->ssr.enabled, "SSR");
+    FORWARD_LEAVES_OUT(env->volumetricFog.enabled, "volumetric fog");
+    FORWARD_LEAVES_OUT(env->dof.mode != R3D_DOF_DISABLED, "depth of field");
+    FORWARD_LEAVES_OUT(env->bloom.mode != R3D_BLOOM_DISABLED, "bloom");
+    FORWARD_LEAVES_OUT(r3d_render_has_decals(), "decals");
+    FORWARD_LEAVES_OUT(r3d_env_has_any_probes() || R3D_MOD_ENV.boxCount > 0, "environment probes");
+    FORWARD_LEAVES_OUT(worldAo.texture != 0, "the baked world occlusion");
+    FORWARD_LEAVES_OUT(R3D.outputMode != R3D_OUTPUT_SCENE, "the views of single buffers");
+
+    env->ssao.enabled = false;
+    env->ssil.enabled = false;
+    env->ssgi.enabled = false;
+    env->ssr.enabled = false;
+    env->volumetricFog.enabled = false;
+    env->dof.mode = R3D_DOF_DISABLED;
+    env->bloom.mode = R3D_BLOOM_DISABLED;
+    R3D.outputMode = R3D_OUTPUT_SCENE;
+}
+
+// Screen shaders run where they read colors and depths; there are no normals to read
+bool forward_keeps_screen_shader(R3D_ScreenShader* shader)
+{
+    const char* code = shader->program->userCode;
+    bool normals = strstr(code, "FetchNormal") || strstr(code, "SampleNormal") || strstr(code, "uNormalTex");
+    FORWARD_LEAVES_OUT(normals, "the screen shaders that read normals");
+    return !normals;
+}
+
+static bool forward_screen_shaders_read_depth(void)
+{
+    for (int stage = 0; stage < R3D_SCREEN_SHADER_STAGE_COUNT; stage++)
+    {
+        for (int i = 0; i < (int)R3D_ARRAY_SIZE(R3D.screenShaders[stage]); i++)
+        {
+            R3D_ScreenShader* shader = R3D.screenShaders[stage][i];
+            if (shader == NULL || !forward_keeps_screen_shader(shader)) continue;
+            const char* code = shader->program->userCode;
+            if (strstr(code, "Depth") || strstr(code, "Position")) return true;    // (FetchDepth01, SamplePosition, ...)
+        }
+    }
+    return false;
+}
+
+static void forward_prepare_lights(void)
+{
+    forwardLit.features = 0;
+
+    const r3d_light_data_t* sun = deferred_sun();
+    R3D_LIGHT_FOR_EACH_VISIBLE(light)
+    {
+        FORWARD_LEAVES_OUT(light->type == R3D_LIGHT_DIR && light != sun, "a second directional light");
+    }
+    if (sun != NULL)
+    {
+        // One lookup: of a cascaded sun the widest map, which covers the range
+        r3d_light_data_t light = *sun;
+        if (light.cascadeCount > 1)
+        {
+            int k = light.cascadeCount - 1;
+            light.viewProj = light.cascadeViewProj[k];
+            light.shadowLayer = light.cascadeLayer[k];
+            light.shadowDepthBias = light.cascadeDepthBias[k];
+            light.shadowSlopeBias = light.cascadeSlopeBias[k];
+            light.shadowSoftness = light.cascadeSoftness[k];
+            light.cascadeCount = 0;
+        }
+        upload_light_block(&light);
+        forwardLit.features |= R3D_LIT_SUN;
+    }
+
+    // From the first lamp on every program has the lamps, and from the first shadow map of a kind on
+    // its shadows: a lamp that comes and goes compiles nothing
+    if (r3d_lampgrid_update(R3D.viewState.camera.position))
+    {
+        forwardLit.features |= R3D_LIT_LAMPS;
+        if (r3d_lampgrid_has_more()) forwardLit.features |= R3D_LIT_LAMP_MORE;
+        if (r3d_lampgrid_has_fades()) forwardLit.features |= R3D_LIT_LAMP_FADES;
+        forwardLit.grid = r3d_lampgrid_origin();
+        if (R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_SPOT].texture != 0) forwardLit.features |= R3D_LIT_SPOT;
+        if (R3D_MOD_LIGHT.shadowArrays[R3D_LIGHT_OMNI].texture != 0) forwardLit.features |= R3D_LIT_OMNI_0;
+        for (int t = 1; t < R3D_SHADOW_OMNI_TIERS; t++)
+        {
+            if (R3D_MOD_LIGHT.omniTiers[t - 1].texture != 0) forwardLit.features |= R3D_LIT_OMNI_0 << t;
+        }
+    }
+
+    if (skyVis.texture != 0) forwardLit.features |= skyVis.edges ? R3D_LIT_SKY_VIS | R3D_LIT_SKY_EDGES : R3D_LIT_SKY_VIS;
+}
+
+static bool raster_lit(const r3d_render_call_t* call, bool opaque, bool fogBanks)
+{
+    R3D_ASSERT(call->type == R3D_RENDER_CALL_MESH); //< Paranoid assert, should be fine
+
+    const r3d_render_group_t* group = r3d_render_get_call_group(call);
+    const R3D_Material* material = &call->mesh.material;
+    Vector2 fade = material_fade(material);
+
+    /* --- Use shader --- */
+
+    // A program that can discard costs a phone its early depth test, so solid surfaces have their own
+    uint32_t features = forwardLit.features;
+    if (!opaque || fade.y > 0.0f || material->alphaCutoff > 0.0f) features |= R3D_LIT_ALPHA;
+    if (fogBanks) features |= R3D_LIT_BANKS;
+
+    r3d_shader_scene_lit_t* program = r3d_shader_use_lit(material->shader, features);
+    if (program == NULL) return false;      // (logged when it failed to compile)
+
+    /* --- Set what the frame is lit by --- */
+
+    if (program->features & R3D_LIT_SUN) R3D_SHADER__SET_FLOAT_IMPL(program, uSunNormalOffset, sunNormalOffset);
+    if (program->features & R3D_LIT_LAMPS)
+    {
+        R3D_SHADER__BIND_SAMPLER_IMPL(program, uLampCells, r3d_lampgrid_cells());
+        if (program->features & R3D_LIT_LAMP_FADES) R3D_SHADER__BIND_SAMPLER_IMPL(program, uLampCorners, r3d_lampgrid_corners());
+        R3D_SHADER__BIND_SAMPLER_IMPL(program, uLampData, r3d_lampgrid_lamps());
+        R3D_SHADER__SET_VEC4_IMPL(program, uLampGrid, forwardLit.grid);
+    }
+    if (program->features & R3D_LIT_SKY_VIS)
+    {
+        R3D_SHADER__BIND_SAMPLER_IMPL(program, uSkyVisTex, skyVis.texture);
+        R3D_SHADER__SET_VEC3_IMPL(program, uSkyVisMin, skyVis.min);
+        R3D_SHADER__SET_VEC3_IMPL(program, uSkyVisInvExtent, skyVis.invExtent);
+        R3D_SHADER__SET_VEC3_IMPL(program, uSkyVisParams, skyVis.params);
+    }
+    if (program->features & R3D_LIT_BANKS)
+    {
+        R3D_SHADER__BIND_SAMPLER_IMPL(program, uBankLightTex, r3d_target_get_level(R3D_TARGET_FOG_BANK, 1));
+        R3D_SHADER__BIND_SAMPLER_IMPL(program, uBankRangeTex, r3d_target_get_level(R3D_TARGET_FOG_BANK_RANGE, 1));
+        R3D_SHADER__SET_INT_IMPL(program, uBankBlend, (int)material->blendMode);
+    }
+
+    /* --- Send matrices --- */
+
+    Matrix matNormal = r3d_matrix_normal(&group->transform);
+
+    R3D_SHADER__SET_MAT4_IMPL(program, uMatModel, group->transform);
+    R3D_SHADER__SET_MAT4_IMPL(program, uMatNormal, matNormal);
+
+    /* --- Send skinning related data --- */
+
+    if (group->skinTexture > 0)
+    {
+        R3D_SHADER__BIND_SAMPLER_IMPL(program, uBoneMatricesTex, group->skinTexture);
+        R3D_SHADER__SET_INT_IMPL(program, uSkinning, true);
+    }
+    else
+    {
+        R3D_SHADER__SET_INT_IMPL(program, uSkinning, false);
+    }
+
+    /* --- Send billboard related data --- */
+
+    R3D_SHADER__SET_INT_IMPL(program, uBillboard, material->billboardMode);
+
+    /* --- Set factor material maps --- */
+
+    bool hybrid = (material->transparencyMode == R3D_TRANSPARENCY_HYBRID);
+
+    R3D_SHADER__SET_VEC2_IMPL(program, uFade, fade);
+    R3D_SHADER__SET_FLOAT_IMPL(program, uAlphaCutoff, material->alphaCutoff);
+    R3D_SHADER__SET_FLOAT_IMPL(program, uCutoffSign, opaque ? 1.0f : (hybrid ? -1.0f : 0.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uEmissionEnergy, material->emission.energy);
+    R3D_SHADER__SET_FLOAT_IMPL(program, uNormalScale, material->normal.scale);
+    R3D_SHADER__SET_FLOAT_IMPL(program, uOcclusion, Clamp(material->orm.occlusion, 0.0f, 1.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uRoughness, Clamp(material->orm.roughness, 0.0f, 1.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uMetalness, Clamp(material->orm.metalness, 0.0f, 1.0f));
+    R3D_SHADER__SET_FLOAT_IMPL(program, uSpecular, Clamp(material->orm.specular, 0.0f, 1.0f));
+
+    /* --- Set texcoord offset/scale --- */
+
+    R3D_SHADER__SET_VEC2_IMPL(program, uTexCoordOffset, material->uvOffset);
+    R3D_SHADER__SET_VEC2_IMPL(program, uTexCoordScale, material->uvScale);
+
+    /* --- Set color material maps --- */
+
+    R3D_SHADER__SET_COL4_IMPL(program, uAlbedoColor, material->albedo.color);
+    R3D_SHADER__SET_COL3_IMPL(program, uEmissionColor, material->emission.color);
+
+    /* --- Bind active texture maps --- */
+
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uAlbedoMap, R3D_TEXTURE_SELECT(material->albedo.texture.id, WHITE));
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uNormalMap, R3D_TEXTURE_SELECT(material->normal.texture.id, NORMAL));
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uEmissionMap, R3D_TEXTURE_SELECT(material->emission.texture.id, WHITE));
+    R3D_SHADER__BIND_SAMPLER_IMPL(program, uOrmMap, R3D_TEXTURE_SELECT(material->orm.texture.id, WHITE));
+
+    /* --- Applying material parameters that are independent of shaders --- */
+
+    r3d_driver_set_depth_state(material->depth);
+    r3d_driver_set_stencil_state(material->stencil);
+    if (!opaque) r3d_driver_set_blend_mode(material->blendMode);
+    r3d_driver_set_cull_mode(material->cullMode);
+
+    /* --- Rendering the object corresponding to the draw call --- */
+
+    if (r3d_render_has_instances(group))
+    {
+        R3D_SHADER__SET_INT_IMPL(program, uInstancing, true);
+        if (opaque && r3d_render_multi_joins(NULL, call)) r3d_render_multi_add(call);   // (drawn by geometry_flush)
+        else r3d_render_draw_instanced(call);
+    }
+    else
+    {
+        R3D_SHADER__SET_INT_IMPL(program, uInstancing, false);
+        r3d_render_draw(call);
+    }
+    return true;
+}
+
+// Opaque lit draws, joined as geometry_draw joins them
+static void forward_draw_opaque(const r3d_render_call_t* call)
+{
+    if (geometryRow != NULL && r3d_render_multi_joins(geometryRow, call))
+    {
+        r3d_render_multi_add(call);
+        return;
+    }
+    geometry_flush();
+    if (!raster_lit(call, true, false)) return;
+    if (r3d_render_has_instances(r3d_render_get_call_group(call)) && r3d_render_multi_joins(NULL, call)) geometryRow = call;
+}
+
+// pass_scene_background and, in the same draw, the fog that pass_deferred_fog lays over the sky
+static void forward_background(void)
+{
+    r3d_driver_disable(GL_STENCIL_TEST);
+    r3d_driver_disable(GL_CULL_FACE);
+    r3d_driver_disable(GL_BLEND);
+
+    r3d_driver_enable(GL_DEPTH_TEST);
+    r3d_driver_set_depth_func(GL_LEQUAL);
+    r3d_driver_set_depth_mask(GL_FALSE);
+    r3d_driver_set_depth_offset(0.0f, 0.0f);
+    r3d_driver_set_depth_range(0.0f, 1.0f);
+
+    const R3D_EnvBackground* bg = &R3D.environment.background;
+    const R3D_EnvFog* fog = &R3D.environment.fog;
+    bool fogged = fog->mode != R3D_FOG_DISABLED && fog->skyAffect > 0.0f;
+
+    if (bg->sky.texture != 0)
+    {
+        r3d_shader_scene_skybox_t* skybox = NULL;
+        if (fogged)
+        {
+            R3D_SHADER_USE(scene.skyboxFog);
+            skybox = R3D_SHADER_BASE(scene.skyboxFog);
+        }
+        else
+        {
+            R3D_SHADER_USE(scene.skybox);
+            skybox = R3D_SHADER_BASE(scene.skybox);
+        }
+        float lod = (float)r3d_get_mip_levels_1d(bg->sky.size);
+        R3D_SHADER__BIND_SAMPLER_IMPL(skybox, uSkyMap, bg->sky.texture);
+        R3D_SHADER__SET_FLOAT_IMPL(skybox, uEnergy, bg->energy);
+        R3D_SHADER__SET_FLOAT_IMPL(skybox, uLod, bg->skyBlur * lod);
+        R3D_SHADER__SET_VEC4_IMPL(skybox, uRotation, bg->rotation);
+        R3D_SHADER__SET_MAT4_IMPL(skybox, uMatInvView, R3D.viewState.invView);
+        R3D_SHADER__SET_MAT4_IMPL(skybox, uMatInvProj, R3D.viewState.invProj);
+    }
+    else
+    {
+        Vector4 color = r3d_color_srgb_to_linear_vec4(bg->color);
+        Vector3 rgb = Vector3Scale((Vector3) { color.x, color.y, color.z }, bg->energy * color.w);
+        if (fogged)
+        {
+            Vector4 f = r3d_color_srgb_to_linear_vec4(fog->color);
+            rgb = Vector3Lerp(rgb, (Vector3) { f.x, f.y, f.z }, fog->skyAffect);
+        }
+
+        R3D_SHADER_USE(scene.background);
+        R3D_SHADER_SET_VEC4(scene.background, uColor, (Vector4) { rgb.x, rgb.y, rgb.z, color.w });
+    }
+
+    R3D_RENDER_SCREEN();
+}
+
+// The depth buffer into R3D_TARGET_DEPTH, where the passes after the surfaces read it
+static void forward_store_depth(void)
+{
+    r3d_driver_disable(GL_STENCIL_TEST);
+    r3d_driver_disable(GL_DEPTH_TEST);
+    r3d_driver_disable(GL_CULL_FACE);
+    r3d_driver_disable(GL_BLEND);
+
+    R3D_TARGET_BIND_LOAD(0, false, R3D_TARGET_DEPTH);
+    r3d_target_forget_colors(1);
+    R3D_SHADER_USE(prepare.linearDepth);
+    R3D_SHADER_BIND_SAMPLER(prepare.linearDepth, uDepthTex, r3d_target_get_depth_buffer());
+    R3D_RENDER_SCREEN();
+    r3d_shader_bind_sampler(R3D_SHADER_SAMPLER_SOURCE_2D_0, 0);     // (it is drawn to again)
+}
+
+static void forward_surfaces(void)
+{
+    r3d_driver_enable(GL_STENCIL_TEST);
+    r3d_driver_enable(GL_DEPTH_TEST);
+    r3d_driver_disable(GL_BLEND);
+
+    // Front to back first; the instanced ones, which have no order, behind what those already cover
+    #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && !call->mesh.material.unlit)
+    R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE, R3D_RENDER_LIST_OPAQUE_INST)
+    {
+        forward_draw_opaque(call);
+    }
+    #undef COND
+    geometry_flush();
+
+    #define COND (IS_MESH_VISIBLE_CAMERA(call->mesh.instance) && call->mesh.material.unlit)
+    R3D_RENDER_FOR_EACH(call, COND, &R3D.viewState.frustum, R3D_RENDER_LIST_OPAQUE, R3D_RENDER_LIST_OPAQUE_INST)
+    {
+        raster_unlit(call, true, false);
+    }
+    #undef COND
+}
+
+static void forward_blended(bool fogBanks)
+{
+    r3d_driver_enable(GL_STENCIL_TEST);
+    r3d_driver_enable(GL_DEPTH_TEST);
+    r3d_driver_enable(GL_BLEND);
+    r3d_driver_set_depth_mask(GL_FALSE);
+
+    R3D_RENDER_FOR_EACH(call, IS_MESH_VISIBLE_CAMERA(call->mesh.instance), &R3D.viewState.frustum, R3D_RENDER_LIST_BLEND_INST, R3D_RENDER_LIST_BLEND)
+    {
+        if (call->mesh.material.unlit) raster_unlit(call, false, fogBanks);
+        else raster_lit(call, false, fogBanks);
+    }
+}
+
+// The scene in one pass, where the GPU of a phone keeps color and depth in its tiles. Only the fog
+// banks, which march to the depth of the surfaces, split it before the blended ones
+void pass_forward_frame(r3d_target_t sceneTarget, int bankGroups)
+{
+    bool banks = bankGroups > 0;
+    bool readDepth = forward_screen_shaders_read_depth();
+    forwardDepth = banks || readDepth;
+
+    PROF_BEGIN(R3D_PROFILER_FORWARD);
+    forward_prepare_lights();
+
+    r3d_driver_set_depth_mask(GL_TRUE);
+    r3d_driver_set_stencil_mask(0xFF);
+    R3D_TARGET_BIND_CLEAR(0, true, sceneTarget);
+
+    forward_surfaces();
+    forward_background();
+    if (!banks) forward_blended(false);
+    PROF_END();
+
+    if (banks)
+    {
+        PROF_BEGIN(R3D_PROFILER_PYRAMID);
+        forward_store_depth();
+        pass_prepare_pyramid(1);
+        PROF_END();
+
+        PROF_PASS(R3D_PROFILER_FOG_BANKS, pass_fog_banks(sceneTarget, bankGroups));
+
+        PROF_BEGIN(R3D_PROFILER_FORWARD);
+        forward_prepare_lights();       // (the banks have the sun's block with every cascade)
+        R3D_TARGET_BIND_LOAD(0, true, sceneTarget);
+        forward_blended(true);
+        PROF_END();
+    }
+
+    /* --- Reset undesired states, and drop the depth unless something reads it --- */
+
+    r3d_driver_set_depth_offset(0.0f, 0.0f);
+    r3d_driver_set_depth_range(0.0f, 1.0f);
+
+    if (readDepth && !banks) forward_store_depth();
+    else if (!R3D.outputDepth) r3d_target_forget_depth();
+}
+
 r3d_target_t pass_post_setup(r3d_target_t sceneTarget)
 {
     r3d_driver_disable(GL_STENCIL_TEST);
@@ -3890,12 +4326,18 @@ r3d_target_t pass_post_screen(R3D_ScreenShaderStage stage, r3d_target_t sceneTar
         R3D_ScreenShader* shader = R3D.screenShaders[stage][i];
         if (shader == NULL) continue;
 
+        bool forward = R3D.framePath == R3D_RENDER_PATH_FORWARD;
+        if (forward && !forward_keeps_screen_shader(shader)) continue;
+
         R3D_TARGET_BIND_AND_SWAP_SCENE(sceneTarget);
         R3D_SHADER_USE_CUSTOM(R3D.screenShaders[stage][i], post.screen);
 
+        // (the forward path has no normals, and the depth only when a screen shader reads it)
+        GLuint normals = forward ? r3d_texture_get(R3D_TEXTURE_BLANK) : r3d_target_get_level(R3D_TARGET_NORMAL, 0);
+        GLuint depth = forward && !forwardDepth ? r3d_texture_get(R3D_TEXTURE_BLANK) : r3d_target_get_level(R3D_TARGET_DEPTH, 0);
         R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uSceneTex, r3d_target_get(sceneTarget));
-        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, r3d_target_get_level(R3D_TARGET_NORMAL, 0));
-        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, r3d_target_get_level(R3D_TARGET_DEPTH, 0));
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uNormalTex, normals);
+        R3D_SHADER_BIND_SAMPLER_CUSTOM(shader, post.screen, uDepthTex, depth);
 
         R3D_RENDER_SCREEN();
     }
@@ -4099,6 +4541,10 @@ void blit_to_screen(r3d_target_t source)
     int srcSq = srcW * srcH;
     int sign = (dstSq > srcSq) - (dstSq < srcSq);
 
+    // (the forward path has thrown the depth away when nobody asked for it: the far plane then)
+    bool noDepth = R3D.framePath == R3D_RENDER_PATH_FORWARD && !R3D.outputDepth;
+    GLuint depthBuffer = noDepth ? r3d_texture_get(R3D_TEXTURE_WHITE) : r3d_target_get_depth_buffer();
+
     glBindFramebuffer(GL_FRAMEBUFFER, dstId);
     glViewport(dstX, glDstY, dstW, dstH);
 
@@ -4115,25 +4561,25 @@ void blit_to_screen(r3d_target_t source)
         case R3D_UPSCALE_NEAREST:
             R3D_SHADER_USE(blit.commonNearest);
             R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, depthBuffer);
             R3D_RENDER_SCREEN();
             break;
         case R3D_UPSCALE_LINEAR:
             R3D_SHADER_USE(blit.commonLinear);
             R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, depthBuffer);
             R3D_RENDER_SCREEN();
             break;
         case R3D_UPSCALE_BICUBIC:
             R3D_SHADER_USE(blit.upBicubic);
             R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.upBicubic, uDepthTex, depthBuffer);
             R3D_RENDER_SCREEN();
             break;
         case R3D_UPSCALE_LANCZOS:
             R3D_SHADER_USE(blit.upLanczos);
             R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.upLanczos, uDepthTex, depthBuffer);
             R3D_RENDER_SCREEN();
             break;
         default:
@@ -4147,13 +4593,13 @@ void blit_to_screen(r3d_target_t source)
         case R3D_DOWNSCALE_NEAREST:
             R3D_SHADER_USE(blit.commonNearest);
             R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonNearest, uDepthTex, depthBuffer);
             R3D_RENDER_SCREEN();
             break;
         case R3D_DOWNSCALE_LINEAR:
             R3D_SHADER_USE(blit.commonLinear);
             R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uSourceTex, r3d_target_get(source));
-            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, r3d_target_get_depth_buffer());
+            R3D_SHADER_BIND_SAMPLER(blit.commonLinear, uDepthTex, depthBuffer);
             R3D_RENDER_SCREEN();
             break;
         case R3D_DOWNSCALE_RGSS:
@@ -4176,7 +4622,7 @@ void blit_to_screen(r3d_target_t source)
     {
         R3D_SHADER_USE(blit.commonCopy);
         R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uSourceTex, r3d_target_get(source));
-        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uDepthTex, r3d_target_get_depth_buffer());
+        R3D_SHADER_BIND_SAMPLER(blit.commonCopy, uDepthTex, depthBuffer);
         R3D_RENDER_SCREEN();
     }
 }

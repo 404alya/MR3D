@@ -440,6 +440,14 @@ void r3d_target_forget_colors(int count)
 #endif
 }
 
+void r3d_target_forget_depth(void)
+{
+#ifdef R3D_GLES
+    const GLenum attachment = GL_DEPTH_STENCIL_ATTACHMENT;
+    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &attachment);
+#endif
+}
+
 void r3d_target_bind_clear(const r3d_target_t* targets, int count, int level, bool depth)
 {
     // More targets than fit at once are cleared in groups
