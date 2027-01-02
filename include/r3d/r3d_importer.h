@@ -144,6 +144,17 @@ R3DAPI R3D_Importer* R3D_LoadImporter(const char* filePath, R3D_ImportFlags flag
 R3DAPI R3D_Importer* R3D_LoadImporterFromMemory(const void* data, unsigned int size, const char* hint, R3D_ImportFlags flags);
 
 /**
+ * @brief Number of meshes in the imported file.
+ *
+ * Needs no OpenGL, so a file can be checked before there is a context.
+ *
+ * @param importer Importer instance (may be NULL).
+ *
+ * @return The number of meshes, 0 when the importer is NULL.
+ */
+R3DAPI int R3D_GetImporterMeshCount(const R3D_Importer* importer);
+
+/**
  * @brief Destroy an importer instance.
  *
  * Frees all resources associated with the importer.

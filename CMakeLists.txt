@@ -315,6 +315,8 @@ add_library(${PROJECT_NAME}
     "${R3D_ROOT_PATH}/src/r3d_sun_shadow.c"
     "${R3D_ROOT_PATH}/src/r3d_sun_cache.c"
     "${R3D_ROOT_PATH}/src/r3d_texture.c"
+    "${R3D_ROOT_PATH}/src/r3d_prepared_mesh.c"
+    "${R3D_ROOT_PATH}/src/r3d_texture_pack.c"
     "${R3D_ROOT_PATH}/src/r3d_texture_stream.c"
     "${R3D_ROOT_PATH}/src/r3d_texture_streamer.c"
     "${R3D_ROOT_PATH}/src/r3d_mesh.c"

@@ -33,6 +33,7 @@ typedef struct {
 } R3D_LodMesh;
 
 #define R3D_LOD_MAX_LEVELS 8
+#define R3D_LOD_VERSION    1        // raised when R3D_BuildLodLevels makes other levels of the same mesh: stored ones are then stale
 
 // A field left 0 takes its default
 typedef struct {

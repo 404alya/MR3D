@@ -404,7 +404,8 @@ static bool FaceCanShow(int dir, BoundingBox b, Vector3 eye)
 // material: each run of instances to fn (merged materials are opaque and cull back faces, so faces
 // turned away from the eye are left out)
 // cast: instead, what casts for level 0 that isn't resident (streaming): every face of the level 1
-// meshes of the nodes that aren't ready
+// meshes of the nodes that aren't ready. A run then ends with its level 2 node: a lamp draws every run it touches whole,
+// and one over the whole map cost it every box there is
 void R3D_ForBoxLevelRuns(const R3D_BoxLevels *L, const R3D_LevelView *view, int from, int to, bool cast, R3D_BoxLevelRunFn fn, void *ctx)
 {
     // Where a top and a side meet (the edges of voxel steps), the two are at the same depth and the
@@ -414,12 +415,13 @@ void R3D_ForBoxLevelRuns(const R3D_BoxLevels *L, const R3D_LevelView *view, int 
         for (int k = 0; k < 7; k++) {
             int face = order[k];
             R3D_BoxLevelRun run = { 0 };
+            int block = -1;             // (cast) the run's level 2 node
             for (int i = from; i < to; i++) {
                 const R3D_BoxLevelMesh *M = &L->meshes[L->order[i]];
                 const R3D_BoxLevelNode *N = &L->nodes[M->node];
                 if (M->n[face] == 0 || N->level != level || (cast ? N->ready : !N->shown)) continue;
                 if (!cast && face < 6 && !view->ortho && !FaceCanShow(L->faceDir[face], M->bounds, view->eye)) continue;
-                if (run.count > 0 && run.group == M->group && run.at + run.count == M->at[face]) {
+                if (run.count > 0 && run.group == M->group && run.at + run.count == M->at[face] && (!cast || block == N->parent)) {
                     run.count += M->n[face];
                     run.bounds.min = Vector3Min(run.bounds.min, M->bounds.min);
                     run.bounds.max = Vector3Max(run.bounds.max, M->bounds.max);
@@ -427,6 +429,7 @@ void R3D_ForBoxLevelRuns(const R3D_BoxLevels *L, const R3D_LevelView *view, int 
                 }
                 if (run.count > 0) fn(ctx, &run);
                 run = (R3D_BoxLevelRun){ level, face, M->group, M->at[face], M->n[face], M->bounds };
+                block = N->parent;
             }
             if (run.count > 0) fn(ctx, &run);
         }

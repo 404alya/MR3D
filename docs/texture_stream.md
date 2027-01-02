@@ -22,7 +22,7 @@
 - **Each `MS_PushLights`** (`TexUpdate`): a slice of the users, then at most one job uploaded and the free staging buffers filled again. `MS_StreamStats.generation` changes with an upload.
 - **The worker** (`TexThread`) only reads files into mapped memory. `TexForget` ends it; closing a pack calls that, so no reader outlives its file.
 - **`PackTexture.first`** says what a texture has, whatever the stream was told: forgetting and collecting again loses nothing.
-- **All at once** (`TexSync`): the first frame, `MS_StreamSettle`, a variation switch, a probe's picture (which drops nothing), switching off, a live edit.
+- **All at once** (`TexSync`): `MS_StreamSettle`, a reload, a variation switch, a probe's picture (which drops nothing), switching off, a live edit. A scene's first frame gives it only a tenth of a second (`settle` of `R3D_UpdateTextureStreamer`, in seconds).
 
 ## Limits
 

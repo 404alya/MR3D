@@ -51,7 +51,7 @@ typedef struct {
     // boxes are drawn from coarser meshes that leave out boxes too small to be seen. Nothing is left
     // out whose size on screen is more than this many pixels (the render height and the camera's fovy
     // of the last frame). Shadows are always cast by the full geometry. 1 = default, 0 = always
-    // the full geometry. Needs R3D patch 30: upstream R3D always draws it all.
+    // the full geometry.
     float lodPixels;
     // Level 0 of the merged boxes streamed (true): only what is near enough to be drawn or to cast into
     // the sun's shadows is in video memory, built a few a frame as the camera moves; the levels draw the

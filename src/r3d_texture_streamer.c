@@ -413,11 +413,11 @@ static void TexSyncRead(void *ctx, int i)
     J->t->parts[i].ok = J->data && TexRead(J->t, &J->t->parts[i], J->data);
 }
 
-// Everything wanted, now. drops: textures may lose levels
-static void TexSync(R3D_TextureStreamer *t, bool drops)
+// Everything wanted, now, as far as it is begun before the time `end`. drops: textures may lose levels
+static void TexSync(R3D_TextureStreamer *t, bool drops, double end)
 {
     while (TexUploadJob(t, true)) {}
-    for (bool more = true; more;) {
+    for (bool more = true; more && (isinf(end) || GetTime() < end);) {
         size_t bytes = 0;
         t->partCount = 0;
         while (NextPart(t, &t->parts, &t->partCount, &t->partCap, &bytes, SYNC_BYTES, drops, &more)) {}
@@ -433,7 +433,7 @@ void R3D_LoadStreamedTextures(R3D_TextureStreamer *t)
 {
     t->s.limit = INFINITY;
     R3D_LookTextureStream(&t->s, &(R3D_TextureStreamCamera){ .pixels = 1.0f }, true);
-    TexSync(t, false);
+    TexSync(t, false, INFINITY);
 }
 
 R3D_TextureStreamCamera R3D_GetTextureStreamCamera(Camera3D camera, float aspect, int width, int height)
@@ -453,14 +453,15 @@ static bool SameCamera(const R3D_TextureStreamCamera *a, const R3D_TextureStream
            memcmp(&a->pixels, &b->pixels, sizeof(float)) == 0 && a->flat == b->flat;
 }
 
-int R3D_UpdateTextureStreamer(R3D_TextureStreamer *t, const R3D_TextureStreamCamera *c, double limit, bool settle, bool keep)
+int R3D_UpdateTextureStreamer(R3D_TextureStreamer *t, const R3D_TextureStreamCamera *c, double limit, double settle, bool keep)
 {
     if (t->s.limit != limit) t->known = false;      // (looked at again, also for a camera that stands)
     t->s.limit = limit;
-    if (settle) {
-        TexSync(t, false);          // (what is under way)
+    if (settle > 0.0) {
+        double end = GetTime() + settle;
+        TexSync(t, false, INFINITY);        // (what is under way)
         R3D_LookTextureStream(&t->s, c, true);
-        TexSync(t, !keep);
+        TexSync(t, !keep, end);
         // (the staging buffers now: a new one takes the driver up to 18 ms)
         for (int k = 0; k < JOBS; k++) {
             TexJob *J = &t->job[k];

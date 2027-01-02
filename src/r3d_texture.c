@@ -8,6 +8,7 @@
 
 #include <r3d/r3d_texture.h>
 #include <glad.h>
+#include <stdlib.h>
 
 #include "./modules/r3d_texture.h"
 #include "./modules/r3d_driver.h"
@@ -137,6 +138,45 @@ int R3D_GetTextureLevelsBC7(Texture2D texture)
 bool R3D_ReadTextureBC7(Texture2D texture, int level, void* out, size_t size)
 {
     return texture.id != 0 && r3d_image_read_bc7(texture.id, level, out, size);
+}
+
+Texture2D R3D_LoadTextureFromPack(const R3D_TexturePack* pack, int entry, int first, const void* data, TextureWrap wrap, TextureFilter filter)
+{
+    const R3D_TexturePackEntry* e = &pack->entries[entry];
+    size_t offsets[R3D_TEXTURE_PACK_LEVELS_MAX] = {0};
+    for (int l = 0; l < e->levels; l++)
+    {
+        offsets[l] = (size_t)(e->offset[l] - e->offset[e->levels - 1]);
+    }
+    Texture2D texture = R3D_LoadTextureBC7(e->width, e->height, first, e->levels, data, offsets, wrap, filter, e->isColor);
+    texture.format = e->format;
+    return texture;
+}
+
+const char* R3D_AddTextureToPack(R3D_TexturePackWriter* writer, const R3D_TexturePackEntry* entry, Texture2D texture)
+{
+    R3D_TexturePackEntry e = *entry;
+    e.width = texture.width;
+    e.height = texture.height;
+    e.format = texture.format;
+    e.levels = R3D_GetTextureLevelsBC7(texture);
+    if (writer->error || e.levels <= 0) return writer->error;
+
+    size_t size = R3D_GetTexturePackRangeSize(&e, 0, e.levels - 1), at = 0;
+    unsigned char* data = malloc(size);
+    if (!data) return writer->error = "out of memory";
+
+    bool ok = true;
+    for (int l = e.levels - 1; ok && l >= 0; l--)
+    {
+        size_t n = R3D_GetTexturePackLevelSize(e.width, e.height, l);
+        ok = R3D_ReadTextureBC7(texture, l, data + at, n);
+        at += n;
+    }
+    if (ok) R3D_AddTexturePackLevels(writer, &e, data);
+    else writer->error = "a texture cannot be read back from the graphics card";
+    free(data);
+    return writer->error;
 }
 
 #ifdef R3D_GLES

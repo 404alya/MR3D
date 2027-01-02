@@ -78,9 +78,11 @@ R3DAPI bool R3D_UseStreamedBoxes(R3D_TextureStreamer *streamer, const R3D_Materi
 // aspect: of the picture; width, height: the size it is drawn at
 R3DAPI R3D_TextureStreamCamera R3D_GetTextureStreamCamera(Camera3D camera, float aspect, int width, int height);
 
-// A frame's loads and uploads for this camera, within `limit` bytes. settle: all that is wanted, now. keep (with
-// settle): drop nothing, and forget this camera (a picture from another place). How many textures still miss something
-R3DAPI int R3D_UpdateTextureStreamer(R3D_TextureStreamer *streamer, const R3D_TextureStreamCamera *camera, double limit, bool settle, bool keep);
+// A frame's loads and uploads for this camera, within `limit` bytes. settle: for so many seconds all that is wanted, what
+// misses most first, in this call (INFINITY: until nothing is left, 0: only a frame's share; what is left comes with the
+// next calls). keep (with settle): drop nothing, and forget this camera (a picture from another place). How many textures
+// still miss something
+R3DAPI int R3D_UpdateTextureStreamer(R3D_TextureStreamer *streamer, const R3D_TextureStreamCamera *camera, double limit, double settle, bool keep);
 
 // Every texture as large as it is wanted from nowhere: those that are kept whole get all their levels, now
 R3DAPI void R3D_LoadStreamedTextures(R3D_TextureStreamer *streamer);

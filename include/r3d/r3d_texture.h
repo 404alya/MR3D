@@ -10,6 +10,7 @@
 #define R3D_TEXTURE_H
 
 #include "./r3d_platform.h"
+#include "./r3d_texture_pack.h"
 #include <raylib.h>
 #include <stddef.h>
 
@@ -187,6 +188,29 @@ R3DAPI int R3D_GetTextureLevelsBC7(Texture2D texture);
  * @return False when the texture isn't BC7, has no such level, or the level doesn't have `size` bytes.
  */
 R3DAPI bool R3D_ReadTextureBC7(Texture2D texture, int level, void* out, size_t size);
+
+/**
+ * @brief Loads a texture from an open texture pack.
+ *
+ * @param pack The pack.
+ * @param entry A texture of the pack (R3D_FindTexturePackEntry).
+ * @param first The largest level to load, 0 for the whole texture.
+ * @param data The levels from `first` on as R3D_ReadTexturePackLevels reads them, which another thread can do before.
+ * @param wrap The texture wrap mode.
+ * @param filter The texture filter mode.
+ * @return The texture, with the pixel format of the image it was made from; its id is 0 when it can't be made.
+ */
+R3DAPI Texture2D R3D_LoadTextureFromPack(const R3D_TexturePack* pack, int entry, int first, const void* data, TextureWrap wrap, TextureFilter filter);
+
+/**
+ * @brief Writes a BC7 texture into a texture pack, all its levels as they are stored.
+ *
+ * @param writer The pack being written.
+ * @param entry Its key, isColor, solid and source fields; the others are the texture's.
+ * @param texture The texture. One that isn't stored as BC7 is left out without an error.
+ * @return NULL or what went wrong (a constant text, also in the writer).
+ */
+R3DAPI const char* R3D_AddTextureToPack(R3D_TexturePackWriter* writer, const R3D_TexturePackEntry* entry, Texture2D texture);
 
 /**
  * @brief Memory a texture's levels are written into, by any thread, and uploaded from without waiting for the GPU.

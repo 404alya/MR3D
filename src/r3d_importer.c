@@ -231,6 +231,18 @@ R3D_Importer* R3D_LoadImporterFromMemory(const void* data, unsigned int size, co
 #endif // R3D_SUPPORT_ASSIMP
 }
 
+int R3D_GetImporterMeshCount(const R3D_Importer* importer)
+{
+#ifdef R3D_SUPPORT_ASSIMP
+    return importer ? (int)importer->scene->mNumMeshes : 0;
+
+#else
+    (void)importer;
+    return 0;
+
+#endif // R3D_SUPPORT_ASSIMP
+}
+
 void R3D_UnloadImporter(R3D_Importer* importer)
 {
 #ifdef R3D_SUPPORT_ASSIMP

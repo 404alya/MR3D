@@ -62,6 +62,8 @@
 #include "r3d_sun_shadow.h"
 #include "r3d_sun_cache.h"
 #include "r3d_surface_shader.h"
+#include "r3d_prepared_mesh.h"
+#include "r3d_texture_pack.h"
 #include "r3d_texture_stream.h"
 #include "r3d_texture_streamer.h"
 #include "r3d_utils.h"

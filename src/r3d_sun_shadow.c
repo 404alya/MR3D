@@ -88,7 +88,7 @@ static float FitRadius(float range, float fovy, float aspect)
 #define TILE_Z_EXTENSION    100.0f  // R3D's zExtension: depth window = 2 * radius + this
 #define TILE_HYSTERESIS     3.0f    // m: cells are this much smaller than what a tile covers
 
-// The sun's shadow cascades: R3D's hint (the layers R3D allocated), 1 without the patched R3D
+// The sun's shadow cascades: R3D's hint (the layers R3D allocated)
 int R3D_GetSunCascadeCount(void)
 {
     int c = R3D_GetHint(R3D_HINT_SHADOW_DIR_CASCADES);
@@ -350,7 +350,7 @@ void R3D_UnloadSunMaps(R3D_ShadowMap maps[R3D_SUN_TILE_MAX])
 }
 
 // Camera-fitted map, re-rendered only when the cached one no longer covers the view
-// (the path before the static tiles, and the only one with upstream R3D).
+// (the path before the static tiles).
 // R3D keeps the light-space matrix next to the cached map (R3D_PushLightEx(...,
 // updateShadow = false)), so a reused map is always sampled consistently; the only risk
 // is coverage. R3D's fit (light_dir_view_proj) uses a radius that depends only on range,
@@ -359,9 +359,7 @@ void R3D_UnloadSunMaps(R3D_ShadowMap maps[R3D_SUN_TILE_MAX])
 // (outer SHADOW_EDGE_FADE of the map; 5% upstream, before R3D patch 7) times distFade
 // (distance from the eye 75%..100% of range; R3D patch 4, view depth upstream). So the
 // map is reused while, at every point of the view frustum within range, the cached map's
-// fade is within SHADOW_REUSE_EPS of what a freshly fitted map would give. With upstream
-// R3D the checks are slightly off (edge fade and depth-based distFade), which only costs
-// image accuracy at the map edge, never correctness of the cached matrix.
+// fade is within SHADOW_REUSE_EPS of what a freshly fitted map would give.
 
 #define SHADOW_REUSE_EPS    (1.0f / 255.0f)   // below 8-bit visibility
 
